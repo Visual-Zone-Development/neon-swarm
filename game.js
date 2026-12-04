@@ -693,12 +693,12 @@ let menuLock = 0
 let titleShip = Math.max(0, SHIPS.findIndex((s) => s.id === save.shipId))
 let pauseFrom = 'playing' // where Resume goes back to (playing or draft)
 let settingsFrom = 'title'
-let phonesFrom = 'title' // where Back goes from Connect a phone (title or paused)
 let flash = 0
-// The draft is part of a run and How to Play part of the title, so the outside world sees them as such.
+// The draft is part of a run, How to Play part of the title and the phone screen part of Settings,
+// so the outside world sees them as such.
 const state = {
   get screen() {
-    return screen === 'draft' ? 'playing' : screen === 'howto' ? 'title' : screen === 'phones' ? phonesFrom : screen
+    return screen === 'draft' ? 'playing' : screen === 'howto' ? 'title' : screen === 'phones' ? 'settings' : screen
   }
 }
 // Title menu (menu.js, drawn in the game's own style in drawTitle). Remembers the last mode you played.
@@ -707,7 +707,6 @@ const titleMenu = createMenu(
     { id: 'campaign', label: 'CAMPAIGN' },
     { id: 'endless', label: 'ENDLESS' },
     { id: 'howto', label: 'HOW TO PLAY' },
-    { id: 'phones', label: 'CONNECT A PHONE' },
     { id: 'settings', label: 'SETTINGS' }
   ],
   { x: 140 + 230, y: 316, width: 460, height: 56, gap: 10 }
@@ -718,7 +717,6 @@ const pauseMenu = createMenu(
   [
     { id: 'resume', label: 'Resume' },
     { id: 'restart', label: 'Restart' },
-    { id: 'phones', label: 'Connect a phone' },
     { id: 'settings', label: 'Settings' },
     { id: 'title', label: 'Quit to title' }
   ],
@@ -736,7 +734,7 @@ function syncPauseUpgrade() {
   else if (!want && at >= 0) items.splice(at, 1)
 }
 
-// Phones as controllers (phone-pads.js): "Connect a phone" shows a QR code; the phone that joins is
+// Phones as controllers (phone-pads.js): Settings → Phone controller shows a QR code; the phone that joins is
 // one more pad in input.pads, so everything below reads it like a controller. In play it's two
 // sticks (move, aim and fire) with the ship's power on LT and the bomb on RT; on every other screen
 // it's a stick and A B X Y, for the menus and the draft. Nothing opens a room until the card shows.
@@ -3469,8 +3467,8 @@ function openSettings(from) {
   screen = 'settings'
   sfx.select()
 }
-function openPhones(from) {
-  phonesFrom = from
+// The phone screen opens from Settings (title or pause), and Back returns there.
+function openPhones() {
   screen = 'phones'
   menuLock = 0.2
   sfx.select()
@@ -3531,7 +3529,6 @@ function updateTitle(dt, decoOnly = false) {
     return sfx.select()
   }
   if (choice === 'settings') return openSettings('title')
-  if (choice === 'phones') return openPhones('title')
   const ship = SHIPS[titleShip]
   if (!unlocked(ship.unlock)) return sfx.deny()
   save.endless = choice === 'endless'
@@ -3552,20 +3549,26 @@ const ASSIST_DESC_TOUCH = [
   'Your ship aims and fires at the nearest enemy by itself. Your right thumb still takes over.'
 ]
 // The runtime's settings screen (volumes, reduced shake & flash, text size) plus the game's own rows.
+// Ten rows of the kit's 58 px fill the 800 px box, so the title is drawn here, smaller and higher
+// (drawSettings), to leave room for the description line under Back.
+const SETTINGS_Y = 70
 const settingsScreen = createSettingsScreen({
   settings,
   audio,
-  y: 120,
+  title: '',
+  y: SETTINGS_Y,
   extra: [
     { id: 'diff', label: 'Difficulty', type: 'choice', value: cfg.diff, options: TUNING.difficulty.map((d, i) => ({ value: i, label: d.name })) },
     { id: 'assist', label: 'Aiming', type: 'choice', value: cfg.assist, options: ASSIST_NAMES.map((n, i) => ({ value: i, label: n })), onChange: () => (cfg.assistChosen = true) },
-    { id: 'rumble', label: 'Rumble', type: 'toggle', value: cfg.rumble, onChange: (v) => v && rumble(0.6, 0.4, 200) }
+    { id: 'rumble', label: 'Rumble', type: 'toggle', value: cfg.rumble, onChange: (v) => v && rumble(0.6, 0.4, 200) },
+    { id: 'phones', label: 'Phone controller' }
   ]
 })
 const SETTINGS_DESC = {
   diff: () => TUNING.difficulty[cfg.diff].desc + (G ? '  Applies from your next run.' : ''),
   assist: () => touchText(ASSIST_DESC_TOUCH[cfg.assist], ASSIST_DESC[cfg.assist]),
   rumble: () => 'Controller vibration on hits, bombs and boss kills.',
+  phones: () => (phones.count > 0 ? 'Phone connected. ' : '') + 'Play with your phone as a twin-stick pad: scan a code, no app needed.',
   reducedShake: () => 'Skips screen shake and the white flashes from bombs and hits.'
 }
 
@@ -3668,8 +3671,7 @@ function update(dt) {
         G.drafted++
         syncPauseUpgrade()
         openDraft()
-      } else if (choice === 'phones') openPhones('paused')
-      else if (choice === 'settings') openSettings('paused')
+      } else if (choice === 'settings') openSettings('paused')
       else if (choice === 'title') {
         recordRun()
         sfx.select()
@@ -3693,18 +3695,20 @@ function update(dt) {
       }
       break
     }
-    case 'settings':
-      if (settingsScreen.update(input, dt) === 'back') {
+    case 'settings': {
+      if (menuLock > 0) break
+      const choice = settingsScreen.update(input, dt)
+      if (choice === 'back') {
         screen = settingsFrom
         menuLock = 0.2
         sfx.select()
-      }
+      } else if (choice === 'phones') openPhones()
       break
+    }
     case 'phones':
-      if (phonesFrom === 'title') updateTitle(dt, true)
-      // Back (B, Esc, the pause button or a tap) returns; A does too once a phone is in.
+      // Back (B, Esc, the pause button or a tap) returns to Settings; A does too once a phone is in.
       if (menuLock <= 0 && (input.pressed('b') || input.pressed('menu') || input.pointer.released || (phones.count > 0 && input.pressed('a')))) {
-        screen = phonesFrom
+        screen = 'settings'
         menuLock = 0.2
         sfx.select()
       }
@@ -4466,9 +4470,10 @@ function drawSettings() {
   const W = BW
   const H = BH
   dim(0.82)
-  settingsScreen.draw(ctx, { font: menuFont(24), titleFont: `400 48px ${LOGO}`, color: '#3fd8ff' })
+  glowText('Settings', W / 2, SETTINGS_Y - 22, 40, '#3fd8ff')
+  settingsScreen.draw(ctx, { font: menuFont(24), color: '#3fd8ff' })
   const desc = SETTINGS_DESC[settingsScreen.menu.selected?.id]?.() ?? ''
-  if (desc) wrap(desc, 1000, 24).slice(0, 1).forEach((l) => text(l, W / 2, 772, 24, '#c8d0e8', 'center', 600))
+  if (desc) wrap(desc, 1000, 24).slice(0, 1).forEach((l) => text(l, W / 2, 790, 24, '#c8d0e8', 'center', 600))
 }
 
 function drawTitle(t) {
@@ -4509,8 +4514,7 @@ function drawTitleMenu() {
       save.bestEndless > 0 ? `Best ${fmt(save.bestEndless)}  ·  longest ${mmss(save.bestTime)}` : ''
     ],
     ['Controls and the basics.', ''],
-    ['Play with your phone as a twin-stick pad. No app needed.', phones.count > 0 ? 'Phone connected' : ''],
-    [`Difficulty, aiming help, volume and more.  Difficulty: ${TUNING.difficulty[cfg.diff].name}`, '']
+    [`Difficulty, aiming help, a phone as the controller, volume and more.  Difficulty: ${TUNING.difficulty[cfg.diff].name}`, '']
   ][titleSel()]
   let iy = 664
   for (const l of wrap(info[0], mw, 24).slice(0, 2)) {
@@ -4580,7 +4584,7 @@ function drawPhones() {
   const W = BW
   const H = BH
   dim(0.85)
-  glowText('CONNECT A PHONE', W / 2, 100, 56, '#3fd8ff')
+  glowText('PHONE CONTROLLER', W / 2, 100, 56, '#3fd8ff')
   phones.drawCard(ctx, 130, 150, { size: 1, font: FONT, ink: '#eef0f5', quiet: '#aab3cc', accent: '#d8ff3a', panel: 'rgba(8,10,22,0.92)', title: 'Your phone is the pad' })
   const x = 620
   const rows = [
@@ -4621,7 +4625,7 @@ function draw(dt) {
     drawParticles()
     shx = shy = 0
     drawRadar()
-    if (screen !== 'settings') drawHud()
+    if (screen !== 'settings' && screen !== 'phones') drawHud()
     if (screen === 'playing') drawTouchSticks()
     if (screen === 'playing') inUi(drawBanner)
     if (screen === 'draft') inUi(drawDraft)
@@ -4718,6 +4722,7 @@ if (location.search.includes('debug')) {
     save,
     cam,
     pauseMenu,
+    settingsScreen,
     phones,
     get phoneLayout() {
       return phoneLayout.layout
