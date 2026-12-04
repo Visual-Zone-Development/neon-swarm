@@ -724,8 +724,8 @@ const pauseMenu = createMenu(
   ],
   { x: BW / 2 - 220, y: 270, width: 360, height: 56, gap: 12, accent: '#3fd8ff', idle: 'rgba(8,10,22,0.9)' }
 )
-// Endless: open a banked upgrade from the pause menu. A phone's twin sticks have no Y, so this is
-// how a phone player gets to them (anyone else can use it too). Only in the menu while one is banked.
+// Endless: open a banked upgrade from the pause menu, as well as with Y. It helps touch and mouse
+// players, who have no Y, and anyone who'd rather pause first. Only in the menu while one is banked.
 const PAUSE_UPGRADE = { id: 'upgrade', label: 'Upgrade' }
 function syncPauseUpgrade() {
   const items = pauseMenu.items
@@ -737,17 +737,22 @@ function syncPauseUpgrade() {
 }
 
 // Phones as controllers (phone-pads.js): "Connect a phone" shows a QR code; the phone that joins is
-// one more pad in input.pads, so everything below reads it like a controller. In play it's two
-// sticks (move, aim and fire) with the ship's power on LT and the bomb on RT; on every other screen
-// it's a stick and A B X Y, for the menus and the draft. Nothing opens a room until the card shows.
+// one more pad in input.pads, so everything below reads it like a controller. It's the kit's whole
+// controller (gamepad: two sticks, A B X Y, the shoulders and Start) on every screen, so nothing moves
+// under the player's thumbs; only the labels change. In play the left stick moves, the right aims and
+// fires, LT (or X) is the ship's power, RT the bomb, Start pauses and, in Endless, Y opens a banked
+// upgrade (only Endless banks them, so only Endless labels Y). On the menus and in the draft A B X Y
+// are OK, Back, Banish and Reroll. The game reads no Back button, so the phone shows none. Nothing
+// opens a room until the card shows.
 const PHONE_THEME = { accent: '#3fd8ff', bg: '#02030d', fg: '#eef0f5', button: '#141a2e', font: 'condensed', radius: 50 }
-const PHONE_PLAY = { layout: 'twin', labels: { lt: 'Power', rt: 'Bomb' }, theme: PHONE_THEME }
-const PHONE_MENU = { layout: 'classic', labels: { a: 'OK', b: 'Back', x: 'Banish', y: 'Reroll' }, theme: PHONE_THEME }
+const PHONE_PLAY = { layout: 'gamepad', labels: { lt: 'Power', rt: 'Bomb', x: 'Power' }, hide: ['select'], theme: PHONE_THEME }
+const PHONE_ENDLESS = { ...PHONE_PLAY, labels: { ...PHONE_PLAY.labels, y: 'Upgrade' } }
+const PHONE_MENU = { layout: 'gamepad', labels: { a: 'OK', b: 'Back', x: 'Banish', y: 'Reroll' }, hide: ['select'], theme: PHONE_THEME }
 const phones = connectPhones(input, { controls: PHONE_MENU, max: 1 })
 let phoneLayout = PHONE_MENU
-/** Twin sticks during play, the menu pad everywhere else; only sent when it changes. */
+/** The play labels during play, the menu labels everywhere else; only sent when they change. */
 function syncPhoneLayout() {
-  const want = screen === 'playing' ? PHONE_PLAY : PHONE_MENU
+  const want = screen !== 'playing' ? PHONE_MENU : G?.endless ? PHONE_ENDLESS : PHONE_PLAY
   if (want === phoneLayout) return
   phoneLayout = want
   phones.controls(want)
@@ -4721,6 +4726,9 @@ if (location.search.includes('debug')) {
     phones,
     get phoneLayout() {
       return phoneLayout.layout
+    },
+    get phoneControls() {
+      return phoneLayout
     }
   }
 }
