@@ -75,20 +75,63 @@ async function startRun(page, endless = false) {
   await frames(page, 4)
 }
 
-test('the title offers Connect a phone, which shows the card and goes back', async () => {
+test('Settings, not the title, offers the phone controller, which shows the card and goes back to Settings', async () => {
   const { context, page, errors } = await open(DECK)
-  const labels = await page.evaluate(() => window.__game.titleMenu.items.map((i) => i.label))
-  assert.ok(labels.includes('CONNECT A PHONE'), labels.join(', '))
-  await page.evaluate(() => window.__game.titleMenu.select('phones'))
+  const ids = await page.evaluate(() => window.__game.titleMenu.items.map((i) => i.id))
+  assert.deepEqual(ids, ['campaign', 'endless', 'howto', 'settings'])
+  await page.evaluate(() => window.__game.titleMenu.select('settings'))
   await frames(page, 30) // past the title's menu lock
   await key(page, 'Enter')
+  assert.equal(await page.evaluate(() => window.__ns.screen), 'settings')
+  const entry = await page.evaluate(() => window.__ns.settingsScreen.menu.items.find((i) => i.id === 'phones')?.label)
+  assert.equal(entry, 'Phone controller')
+  await page.evaluate(() => window.__ns.settingsScreen.menu.select('phones'))
+  await key(page, 'Enter')
   assert.equal(await page.evaluate(() => window.__ns.screen), 'phones')
-  assert.equal(await page.evaluate(() => window.__game.state.screen), 'title')
+  assert.equal(await page.evaluate(() => window.__game.state.screen), 'settings')
   // Drawing the card opens the room (it fails here without a relay, which is fine for this test).
   assert.notEqual(await page.evaluate(() => window.__ns.phones.status), 'idle')
   await frames(page, 20)
   await key(page, 'Backspace')
+  assert.equal(await page.evaluate(() => window.__ns.screen), 'settings')
+  await frames(page, 20)
+  await key(page, 'Backspace')
   assert.equal(await page.evaluate(() => window.__ns.screen), 'title')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('the pause menu reaches the phone controller through Settings, and Back returns to Settings', async () => {
+  const { context, page, errors } = await open(DECK)
+  await startRun(page)
+  await key(page, 'Escape')
+  const ids = await page.evaluate(() => window.__ns.pauseMenu.items.map((i) => i.id))
+  assert.ok(!ids.includes('phones'), ids.join(', '))
+  await page.evaluate(() => window.__ns.pauseMenu.select('settings'))
+  await key(page, 'Enter')
+  assert.equal(await page.evaluate(() => window.__ns.screen), 'settings')
+  await page.evaluate(() => window.__ns.settingsScreen.menu.select('phones'))
+  await key(page, 'Enter')
+  assert.equal(await page.evaluate(() => window.__ns.screen), 'phones')
+  await frames(page, 20)
+  await key(page, 'Backspace')
+  assert.equal(await page.evaluate(() => window.__ns.screen), 'settings')
+  await frames(page, 20)
+  await key(page, 'Backspace')
+  assert.equal(await page.evaluate(() => window.__ns.screen), 'paused')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('every Settings row and its description fit inside the 1280×800 box', async () => {
+  const { context, page, errors } = await open(DECK)
+  const bottom = await page.evaluate(() => {
+    const m = window.__ns.settingsScreen.menu
+    const r = m.rect(m.items.length - 1)
+    return r.y + r.h
+  })
+  assert.ok(bottom <= 770, `Back ends at ${bottom}, over the description line`)
+  assert.ok((await page.evaluate(() => window.__ns.settingsScreen.menu.rect(0).y)) >= 60)
   assert.deepEqual(errors, [])
   await context.close()
 })
