@@ -217,6 +217,8 @@ if (save.settings) {
   writeSave()
 }
 const cfg = settings.data
+/** Graphics on Low: fewer sparks, a coarser grid and pre-drawn glow (see maxParts, newGrid, glowText). */
+const lowGfx = () => cfg.quality === 'low'
 const audio = createAudio({ settings })
 initSfx(audio)
 function rumble(strong, weak, ms) {
@@ -576,10 +578,12 @@ SHAPES.turret = {
 }
 
 const spriteCache = {}
-function makeSprite(shape, white) {
+// On Low the margin round each sprite is half as wide: the glow fades out well inside 10 units, and a
+// swarm of a few hundred sprites costs what their squares cover, transparent corners included.
+function makeSprite(shape, white, low) {
   const { r, draw } = shape
   const color = white ? '#ffffff' : shape.color
-  const pad = 20
+  const pad = low ? 10 : 20
   const size = Math.ceil((r * 2.6 + pad * 2) * SS)
   const c = document.createElement('canvas')
   c.width = c.height = size
@@ -601,8 +605,9 @@ function makeSprite(shape, white) {
   return c
 }
 function sprite(key, white = false) {
-  const k = white ? key + '!' : key
-  return (spriteCache[k] ??= makeSprite(SHAPES[key], white))
+  const low = lowGfx()
+  const k = (white ? key + '!' : key) + (low ? '~' : '')
+  return (spriteCache[k] ??= makeSprite(SHAPES[key], white, low))
 }
 
 // Camera shake offsets for the current frame.
@@ -637,7 +642,10 @@ function blit(img, x, y, ang = 0, scale = 1, alpha = 1) {
 }
 
 // ---------- world ----------
-let grid = new Grid(L, T, R, B, 40)
+// The grid is a point every 40 units, a brighter line every 4th; on Low every 80 with every 2nd
+// brighter, so the bright lines keep their 160 spacing with a quarter of the points to move and draw.
+const newGrid = () => (lowGfx() ? new Grid(L, T, R, B, 80, 2) : new Grid(L, T, R, B, 40))
+let grid = newGrid()
 /** Resize the arena (and the grid and spatial hash with it). */
 function setArena(w, h) {
   if (w === AW && h === AH) return
@@ -645,7 +653,7 @@ function setArena(w, h) {
   AH = h
   R = AW - 16
   B = AH - 16
-  grid = new Grid(L, T, R, B, 40)
+  grid = newGrid()
   HC = Math.ceil(AW / CELL)
   HR = Math.ceil(AH / CELL)
   cells = Array.from({ length: HC * HR }, () => [])
@@ -1045,16 +1053,25 @@ function setFlag(f) {
 }
 
 // ---------- particles & effects ----------
+// Graphics on Low (Settings; where a TV or a slow device starts) keeps far fewer sparks alive and
+// sends out fewer per burst: on a TV the cost is pixels and blending, not script.
 const MAXP = 900
+const MAXP_LOW = 250
+const maxParts = () => (lowGfx() ? MAXP_LOW : MAXP)
+const sparks = (n) => (lowGfx() ? Math.max(1, Math.round(n * 0.4)) : n)
 function burst(x, y, color, n, speed = 400, life = 0.8) {
-  for (let i = 0; i < n && fx.parts.length < MAXP; i++) {
+  n = sparks(n)
+  const max = maxParts()
+  for (let i = 0; i < n && fx.parts.length < max; i++) {
     const a = rand(TAU)
     const s = rand(0.2, 1) * speed
     fx.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.4, 1) * life, max: life, color })
   }
 }
 function spray(x, y, ang, spread, color, n, speed = 300, life = 0.4) {
-  for (let i = 0; i < n && fx.parts.length < MAXP; i++) {
+  n = sparks(n)
+  const max = maxParts()
+  for (let i = 0; i < n && fx.parts.length < max; i++) {
     const a = ang + rand(-spread, spread)
     const s = rand(0.4, 1) * speed
     fx.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.5, 1) * life, max: life, color })
@@ -2781,7 +2798,7 @@ function updatePlayer(dt) {
   const face = aiming ? P.aim : P.moving ? Math.atan2(P.vy, P.vx) : P.angle
   P.angle += angDiff(P.angle, face) * Math.min(1, dt * 20)
   if (P.inv > 0) P.inv -= dt
-  if (P.moving && fx.parts.length < MAXP) {
+  if (P.moving && fx.parts.length < maxParts()) {
     const ba = Math.atan2(P.vy, P.vx) + Math.PI
     spray(P.x + Math.cos(ba) * 10, P.y + Math.sin(ba) * 10, ba, 0.35, Math.random() < 0.5 ? '#ffb347' : P.ship.glow, 1, 240, 0.35)
   }
@@ -3554,28 +3571,40 @@ const ASSIST_DESC_TOUCH = [
   'Your ship aims and fires at the nearest enemy by itself. Your right thumb still takes over.'
 ]
 // The runtime's settings screen (volumes, reduced shake & flash, text size) plus the game's own rows.
-// Ten rows of the kit's 58 px fill the 800 px box, so the title is drawn here, smaller and higher
-// (drawSettings), to leave room for the description line under Back.
-const SETTINGS_Y = 70
+// Eleven rows of the kit's 58 px (70 with the gap) fill the 800 px box top to bottom, so they sit on
+// the left and the title and the focused row's description in a column on the right (drawSettings).
+const SETTINGS_X = 440
+const SETTINGS_Y = 21
+const SETTINGS_SIDE = { x: 1010, w: 400 }
+// Graphics: Low or High. Low is where a TV or a slow device starts (the runtime's device hint); it
+// draws fewer sparks, a coarser grid and pre-drawn glow. Medium would look the same as High here.
+if (cfg.quality === 'medium') cfg.quality = 'high'
 const settingsScreen = createSettingsScreen({
   settings,
   audio,
   title: '',
+  x: SETTINGS_X,
   y: SETTINGS_Y,
   extra: [
+    {
+      id: 'quality',
+      label: 'Graphics',
+      type: 'choice',
+      value: cfg.quality,
+      options: [
+        { value: 'low', label: 'Low' },
+        { value: 'high', label: 'High' }
+      ],
+      onChange: () => (grid = newGrid())
+    },
     { id: 'diff', label: 'Difficulty', type: 'choice', value: cfg.diff, options: TUNING.difficulty.map((d, i) => ({ value: i, label: d.name })) },
     { id: 'assist', label: 'Aiming', type: 'choice', value: cfg.assist, options: ASSIST_NAMES.map((n, i) => ({ value: i, label: n })), onChange: () => (cfg.assistChosen = true) },
     { id: 'rumble', label: 'Rumble', type: 'toggle', value: cfg.rumble, onChange: (v) => v && rumble(0.6, 0.4, 200) },
     { id: 'phones', label: 'Phone controller' }
   ]
 })
-// Kit v42 adds a Graphics row (settings.data.quality). Neon Swarm draws the same at every quality, so
-// the row would change nothing, and an eleventh row pushes Back under the description line. Drop it.
-{
-  const at = settingsScreen.menu.items.findIndex((i) => i.id === 'quality')
-  if (at >= 0) settingsScreen.menu.items.splice(at, 1)
-}
 const SETTINGS_DESC = {
+  quality: () => 'Low draws fewer sparks, a lighter grid and simpler glow, for a TV or an older device. The game plays the same.',
   diff: () => TUNING.difficulty[cfg.diff].desc + (G ? '  Applies from your next run.' : ''),
   assist: () => touchText(ASSIST_DESC_TOUCH[cfg.assist], ASSIST_DESC[cfg.assist]),
   rumble: () => 'Controller vibration on hits, bombs and boss kills.',
@@ -3748,6 +3777,7 @@ function text(str, x, y, size, color = '#fff', align = 'center', weight = 700, f
   ctx.fillText(str, x, y)
 }
 function glowText(str, x, y, size, color, font = LOGO, weight = 400) {
+  if (lowGfx()) return glowTextBaked(str, x, y, size, color, font, weight)
   ctx.font = `${weight} ${size}px ${font}`
   ctx.textAlign = 'center'
   ctx.shadowColor = color
@@ -3759,6 +3789,47 @@ function glowText(str, x, y, size, color, font = LOGO, weight = 400) {
   ctx.globalAlpha = 0.85
   ctx.fillText(str, x, y)
   ctx.globalAlpha = 1
+}
+// Graphics on Low: the same glowing text, blurred once into a cached image instead of every frame.
+const glowCache = new Map()
+document.fonts?.addEventListener?.('loadingdone', () => glowCache.clear())
+function glowTextBaked(str, x, y, size, color, font, weight) {
+  const base = ctx.textBaseline
+  const key = `${str}|${size}|${color}|${font}|${weight}|${base}|${K}`
+  let img = glowCache.get(key)
+  if (!img) {
+    if (glowCache.size > 48) glowCache.clear()
+    const f = `${weight} ${size}px ${font}`
+    ctx.font = f
+    const pad = 20 + 40 / K // room for the blur, which is in device pixels
+    const w = ctx.measureText(str).width + pad * 2
+    const h = size * 2 + pad * 2
+    img = document.createElement('canvas')
+    img.width = Math.ceil(w * K)
+    img.height = Math.ceil(h * K)
+    const g = img.getContext('2d')
+    g.scale(K, K)
+    g.font = f
+    g.textAlign = 'center'
+    g.textBaseline = base
+    g.shadowColor = color
+    g.shadowBlur = 24 // shadowBlur ignores the transform: device pixels, as in glowText
+    g.fillStyle = color
+    g.fillText(str, w / 2, pad + size)
+    g.shadowBlur = 0
+    g.fillStyle = '#ffffff'
+    g.globalAlpha = 0.85
+    g.fillText(str, w / 2, pad + size)
+    img.ox = w / 2
+    img.oy = pad + size
+    glowCache.set(key, img)
+  }
+  const m = ctx.getTransform()
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  const p = m.transformPoint(new DOMPoint(x, y))
+  ctx.drawImage(img, Math.round(p.x - img.ox * K), Math.round(p.y - img.oy * K))
+  ctx.restore()
 }
 function wrap(str, maxW, size, weight = 600) {
   ctx.font = `${weight} ${size}px ${FONT}`
@@ -3798,6 +3869,17 @@ function panel(x, y, w, h, border, fill = 'rgba(6,8,20,0.88)', lw = 2) {
   ctx.fillStyle = fill
   ctx.fillRect(x, y, w, h)
   ctx.strokeStyle = border
+  if (lowGfx()) {
+    // Graphics on Low: a soft wide stroke under the border stands in for the live blur.
+    ctx.lineWidth = lw + 6
+    const a = ctx.globalAlpha
+    ctx.globalAlpha = a * 0.25
+    ctx.strokeRect(x, y, w, h)
+    ctx.globalAlpha = a
+    ctx.lineWidth = lw
+    ctx.strokeRect(x, y, w, h)
+    return
+  }
   ctx.lineWidth = lw
   ctx.shadowColor = border
   ctx.shadowBlur = 12
@@ -4481,10 +4563,11 @@ function drawSettings() {
   const W = BW
   const H = BH
   dim(0.82)
-  glowText('Settings', W / 2, SETTINGS_Y - 22, 40, '#3fd8ff')
+  const side = SETTINGS_SIDE
+  glowText('Settings', side.x, 130, 48, '#3fd8ff')
   settingsScreen.draw(ctx, { font: menuFont(24), color: '#3fd8ff' })
   const desc = SETTINGS_DESC[settingsScreen.menu.selected?.id]?.() ?? ''
-  if (desc) wrap(desc, 1000, 24).slice(0, 1).forEach((l) => text(l, W / 2, 790, 24, '#c8d0e8', 'center', 600))
+  if (desc) wrap(desc, side.w, 24).forEach((l, i) => text(l, side.x, 210 + i * 34, 24, '#c8d0e8', 'center', 600))
 }
 
 function drawTitle(t) {
@@ -4655,7 +4738,12 @@ function draw(dt) {
 }
 
 let last = performance.now()
+// Graphics on Low draws 30 frames a second: on a TV box a steady 30 looks smoother than a 60 that
+// keeps dropping, and it leaves the GPU half the work. Every other refresh at 60 Hz, every fourth at
+// 120 (the 4 ms of slack absorbs timing jitter).
+const LOW_FRAME_MS = 1000 / 30 - 4
 function frame(now) {
+  if (lowGfx() && now - last < LOW_FRAME_MS) return requestAnimationFrame(frame)
   const dt = Math.min(1 / 20, (now - last) / 1000)
   last = now
   input.update(dt)
