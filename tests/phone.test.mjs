@@ -123,17 +123,50 @@ test('the pause menu reaches the phone controller through Settings, and Back ret
   await context.close()
 })
 
-test('every Settings row and its description fit inside the 1280×800 box', async () => {
+test('every Settings row fits inside the 1280×800 box, left of the title and description column', async () => {
   const { context, page, errors } = await open(DECK)
-  const bottom = await page.evaluate(() => {
+  const rows = await page.evaluate(() => {
     const m = window.__ns.settingsScreen.menu
-    const r = m.rect(m.items.length - 1)
-    return r.y + r.h
+    return m.items.map((_, i) => m.rect(i))
   })
-  assert.ok(bottom <= 770, `Back ends at ${bottom}, over the description line`)
-  assert.ok((await page.evaluate(() => window.__ns.settingsScreen.menu.rect(0).y)) >= 60)
+  const last = rows[rows.length - 1]
+  assert.ok(rows[0].y >= 0 && last.y + last.h <= 800, `rows run from ${rows[0].y} to ${last.y + last.h}`)
+  // The column on the right (title and description) is centred at 1010 and 400 wide.
+  for (const r of rows) assert.ok(r.x >= 0 && r.x + r.w <= 810, `a row reaches ${r.x + r.w}, into the description column`)
   assert.deepEqual(errors, [])
   await context.close()
+})
+
+test('Settings has a Graphics row (Low or High) that starts on Low on a device the app calls slow', async () => {
+  const { context, page, errors } = await open(DECK)
+  const row = await page.evaluate(() => window.__ns.settingsScreen.menu.items.find((i) => i.id === 'quality'))
+  assert.equal(row?.label, 'Graphics')
+  assert.deepEqual(row.options.map((o) => o.value), ['low', 'high'])
+  assert.equal(row.value, 'high')
+  // Switching to Low mid-run rebuilds the grid and keeps playing.
+  await startRun(page)
+  await page.evaluate(() => {
+    const it = window.__ns.settingsScreen.menu.items.find((i) => i.id === 'quality')
+    it.value = 'low'
+    it.onChange('low')
+  })
+  await frames(page, 6)
+  assert.equal(await page.evaluate(() => window.__game.settings.data.quality), 'low')
+  await context.close()
+  const tv = await browser.newContext(DECK)
+  await tv.addInitScript(() => (window.pushplay = { device: { kind: 'tv', performance: 'low' } }))
+  const p2 = await tv.newPage()
+  const errors2 = []
+  p2.on('pageerror', (err) => errors2.push(err))
+  await p2.goto(`${base}index.html?debug`)
+  await p2.waitForFunction(() => window.__game && window.__ns)
+  assert.equal(await p2.evaluate(() => window.__game.settings.data.quality), 'low')
+  assert.equal(await p2.evaluate(() => window.__ns.settingsScreen.menu.items.find((i) => i.id === 'quality').value), 'low')
+  await startRun(p2)
+  await frames(p2, 6)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(errors2, [])
+  await tv.close()
 })
 
 test('a phone is the whole controller on every screen, with play labels in play and menu labels elsewhere', async () => {

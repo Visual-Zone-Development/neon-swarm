@@ -1,7 +1,9 @@
 // The warping background grid: a spring mesh that ripples from explosions and sinks into gravity wells.
 
 export class Grid {
-  constructor(x0, y0, x1, y1, spacing) {
+  /** A point every `spacing` units; every `major`th line is drawn brighter, in the accent colour. */
+  constructor(x0, y0, x1, y1, spacing, major = 4) {
+    this.major = major
     this.cols = Math.round((x1 - x0) / spacing) + 1
     this.rows = Math.round((y1 - y0) / spacing) + 1
     const n = this.cols * this.rows
@@ -69,14 +71,14 @@ export class Grid {
   }
 
   draw(ctx, color, accent) {
-    const { cols, rows, rx, ry, dx, dy } = this
+    const { cols, rows, rx, ry, dx, dy, major } = this
     ctx.lineWidth = 1
     for (let pass = 0; pass < 2; pass++) {
       ctx.strokeStyle = pass === 0 ? color : accent
       ctx.globalAlpha = pass === 0 ? 0.28 : 0.55
       ctx.beginPath()
       for (let r = 0; r < rows; r++) {
-        if ((r % 4 === 0) !== (pass === 1)) continue
+        if ((r % major === 0) !== (pass === 1)) continue
         let i = r * cols
         ctx.moveTo(rx[i] + dx[i], ry[i] + dy[i])
         for (let c = 1; c < cols; c++) {
@@ -85,7 +87,7 @@ export class Grid {
         }
       }
       for (let c = 0; c < cols; c++) {
-        if ((c % 4 === 0) !== (pass === 1)) continue
+        if ((c % major === 0) !== (pass === 1)) continue
         let i = c
         ctx.moveTo(rx[i] + dx[i], ry[i] + dy[i])
         for (let r = 1; r < rows; r++) {
