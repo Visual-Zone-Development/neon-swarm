@@ -60,8 +60,8 @@ See [framework.md](../../docs/game-design/framework.md). Each target maps to a m
 - **Font:** Bungee for the logo and big headings, Chakra Petch for all other text (both bundled in `fonts/`); same fonts in the art
 - **Rendering:** 2D canvas with pre-rendered glow sprites (2x supersampled) and a spring-mesh grid
 - **Assets:** procedural (vector shapes and WebAudio, no image or audio files)
-- **Cover idea:** "NEON SWARM" title over a glowing swarm and ship on a dark grid (`art/cover.svg`)
-- **Hero idea:** neon ship and swarm on the right with a calm grid on the left (`art/hero.svg`)
+- **Cover idea:** the "NEON / SWARM" title as the title screen draws it, over the swarm being pulled into a gravity well while the Interceptor fires into it (`art/cover.html`)
+- **Hero idea:** the same scene laid out from the window, the ship and the well in the middle and the lower left kept calm (`art/hero.html`, drawn by `art/swarm.js` with the game's own shapes and grid)
 
 ## Audio
 - **SFX:** WebAudio synth in `audio.js`: shoot, heavy, missile, hit, deflect, explode, pickup, bomb, player hit, shield, menu move/select/deny, buy, wave clear, boss warning, level up, laser hum. Repeats are rate-limited

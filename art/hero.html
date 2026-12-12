@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Neon Swarm hero</title>
+    <style>
+      html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: #07020e; }
+      canvas { position: absolute; inset: 0; width: 100vw; height: 100vh; }
+      .fade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,0.7), rgba(0,0,0,0) 40%), linear-gradient(0deg, rgba(0,0,0,0.55), rgba(0,0,0,0) 40%); }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div class="fade"></div>
+    <script type="module">
+      // Laid out from the window, so the build's hero (3840×900), banner (3840×640) and landscape
+      // (1920×1080) each get the ship and the well in the middle, with the lower left kept calm.
+      import { draw } from './swarm.js'
+      const canvas = document.getElementById('c')
+      const px = devicePixelRatio || 1
+      canvas.width = innerWidth * px
+      canvas.height = innerHeight * px
+      const ctx = canvas.getContext('2d')
+      ctx.scale(px, px)
+      draw(ctx, innerWidth, innerHeight, false, px)
+    </script>
+  </body>
+</html>
