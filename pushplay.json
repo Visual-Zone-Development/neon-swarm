@@ -3,13 +3,13 @@
   "id": "neon-swarm",
   "name": "Neon Swarm",
   "description": "A twin-stick neon roguelite in the style of Geometry Wars. Pick one of seven very different ships, draft upgrades and mods that combine into powerful synergies, and blast through three sectors and their bosses, or survive Endless in one huge arena. Relaxed difficulty and auto-fire make it easy to pick up.",
-  "version": "1.19.0",
+  "version": "1.19.1",
   "entry": {
     "web": "index.html"
   },
   "art": {
-    "cover": "art/cover.svg",
-    "hero": "art/hero.svg"
+    "cover": "art/cover.html",
+    "hero": "art/hero.html"
   },
   "controls": "gamepad",
   "players": "1",
@@ -29,6 +29,7 @@
     "phones"
   ],
   "whatsNew": {
-    "1.19.0": "A Graphics setting in Settings: Low, where a TV starts, draws fewer sparks, a lighter grid and simpler glow at a steady 30 frames a second, so a TV has less to draw in big late waves."
+    "1.19.0": "A Graphics setting in Settings: Low, where a TV starts, draws fewer sparks, a lighter grid and simpler glow at a steady 30 frames a second, so a TV has less to draw in big late waves.",
+    "1.19.1": "New library art: the swarm pulled into a gravity well, drawn with the game's own shapes and sized for every screen."
   }
 }
