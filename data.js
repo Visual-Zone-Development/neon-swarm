@@ -1,4 +1,4 @@
-// Static game data: weapons, passives, upgrade cards, mods, ships and shop items.
+// Static game data: weapons, passives, upgrade cards, mods, fusions and ships.
 
 export const MAX_LVL = 5
 export const RARITY = [
@@ -92,7 +92,7 @@ export const MODS = [
   { id: 'chain', fam: 'volatile', name: 'Chain Reaction', desc: 'Enemies explode when they die, hurting their neighbors.', rarity: 1 },
   { id: 'singularity', fam: 'volatile', needs: 'bombs', name: 'Singularity', desc: 'Bombs leave a black hole that eats enemies.', rarity: 2 },
   { id: 'overclock', fam: 'harvest', name: 'Overclock', desc: 'Fire rate rises with your multiplier, up to double at x10.', rarity: 1 },
-  { id: 'glass', fam: 'precision', name: 'Glass Cannon', desc: 'Double damage, but your max HP becomes 1.', rarity: 2 },
+  { id: 'glass', fam: 'precision', name: 'Glass Cannon', desc: 'Double damage.', con: 'Your max HP becomes 1.', rarity: 2 },
   { id: 'afterimage', fam: 'velocity', name: 'Afterimage', desc: 'Your engine trail burns enemies that touch it.', rarity: 1 },
   { id: 'geomshield', fam: 'harvest', name: 'Geom Shield', desc: 'Every 400 geoms grants a shield, if you have none.', rarity: 1 },
   { id: 'vampire', fam: 'harvest', name: 'Siphon', desc: 'Every 120 kills repairs 1 HP.', rarity: 1 },
@@ -107,8 +107,35 @@ export const MODS = [
   { id: 'uplink', fam: 'swarm', needs: 'swarm', name: 'Drone Uplink', desc: 'Drones, turrets and blades attack 40% faster.', rarity: 1 },
   { id: 'hive', fam: 'swarm', needs: 'swarm', name: 'Hive Mind', desc: '+1 drone, +1 orbit blade and +1 turret slot.', rarity: 1 },
   { id: 'slipstream', fam: 'velocity', name: 'Slipstream', desc: 'Your ship ability recharges 30% faster.', rarity: 0 },
-  { id: 'aegis', fam: 'fortress', name: 'Aegis Field', desc: 'Regain a shield every 45 seconds.', rarity: 1 }
+  { id: 'aegis', fam: 'fortress', name: 'Aegis Field', desc: 'Regain a shield every 45 seconds.', rarity: 1 },
+  // 1.20: trade-offs (a real upside with a `con`), mods that change what you do, and mods that change the draft.
+  // `needs: 'gun'`: only ships with a gun that fires shots (not the Pulse Laser, not Carrier or Reaper).
+  // `mode: 'campaign'`: only offered in the campaign.
+  { id: 'steady', fam: 'precision', needs: 'gun', name: 'Steady Aim', desc: 'Standing still: +80% damage, and shots pierce everything.', con: 'Moving: 30% slower fire.', rarity: 1 },
+  { id: 'laststand', fam: 'fortress', name: 'Last Stand', desc: 'At 1 HP you deal double damage and fire twice as fast.', con: 'Only while you are down to your last HP.', rarity: 1 },
+  { id: 'stakes', fam: 'harvest', name: 'High Stakes', desc: 'Multiplier cap +10, and geoms count double toward it.', con: 'A hit resets your multiplier to x1.', rarity: 1 },
+  { id: 'hunted', fam: 'harvest', name: 'Hunted', desc: '+50% score, and enemies drop 50% more geoms.', con: 'The swarm is 25% bigger and 10% faster.', rarity: 0 },
+  { id: 'graze', fam: 'velocity', name: 'Graze Engine', desc: 'Enemy bullets that brush past you recharge your ability and score points.', rarity: 1 },
+  { id: 'deflect', fam: 'kinetic', needs: 'bullets', name: 'Deflector Rounds', desc: 'Your shots destroy enemy bullets they touch.', rarity: 1 },
+  { id: 'tailgun', fam: 'kinetic', needs: 'gun', name: 'Tail Gun', desc: 'Your gun also fires backwards at half damage.', rarity: 0 },
+  { id: 'gravity', fam: 'volatile', needs: 'bullets', name: 'Gravity Rounds', desc: 'Your hits pull nearby enemies toward the target.', rarity: 1 },
+  { id: 'sparks', fam: 'harvest', name: 'Geom Sparks', desc: 'Every geom you collect zaps the nearest enemy.', rarity: 0 },
+  { id: 'echo', fam: 'swarm', needs: 'gun', name: 'Echo', desc: 'A ghost of your ship trails behind you and fires your gun at 40%.', rarity: 1 },
+  { id: 'wide', fam: 'harvest', name: 'Wide Draft', desc: 'Every draft shows four cards.', rarity: 1 },
+  { id: 'chaos', fam: 'volatile', mode: 'campaign', name: 'Chaos Pact', desc: 'Survive the next two waves for a free Legendary draft.', con: 'They bring an elite each and a 30% bigger swarm.', rarity: 1 }
 ]
+
+// Fusions: Legendary mods offered only once you own both parts (like Hades' duo boons).
+export const FUSIONS = [
+  { id: 'meltdown', fam: 'volatile', parts: ['fission', 'chain'], name: 'Meltdown', desc: 'Kills burst into 6 shards, and every shard explodes where it hits.' },
+  { id: 'comet', fam: 'velocity', parts: ['momentum', 'afterimage'], name: 'Comet', desc: 'At full speed you ram straight through small enemies, unharmed.' },
+  { id: 'horizon', fam: 'volatile', needs: 'bombs', parts: ['singularity', 'recharge'], name: 'Event Horizon', desc: 'Bomb black holes last twice as long and pull wider. Every 25 enemies they eat is a bomb.' },
+  { id: 'jackpot', fam: 'harvest', parts: ['greed', 'overclock'], name: 'Jackpot', desc: 'At max multiplier, geoms score 5x and every 150 you collect gives a bomb.' },
+  { id: 'frostbite', fam: 'fortress', parts: ['frost', 'chain'], name: 'Frostbite', desc: 'Slowed enemies shatter when they die, freezing everything near them for 1.5 seconds.' }
+]
+for (const f of FUSIONS) Object.assign(f, { rarity: 2, fusion: true })
+/** Every take-once card: the mods and the fusions. */
+export const ALL_MODS = [...MODS, ...FUSIONS]
 
 // Synergy families. Every card belongs to one. Owning 2 / 4 / 6 cards of a family unlocks its bonuses.
 // Weapons and passives count double once they reach max level; stat cards count every time you take one.

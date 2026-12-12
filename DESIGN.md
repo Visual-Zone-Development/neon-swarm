@@ -2,9 +2,9 @@
 
 > Twin-stick neon arena roguelite: blast geometric swarms on a warping grid, draft a new weapon or rule-bending mod after every wave, and beat three bosses.
 
-*Status: shipped · Version: 1.15.0*
+*Status: shipped · Version: 1.20.0*
 
-Reverse-engineered from the shipped code (`game.js`, `data.js`, `audio.js`, `grid.js`, `input.js`). It describes what the game does today, not what it could do.
+Reverse-engineered from the shipped code (`game.js`, `data.js`, `glyphs.js`, `sfx.js`, `grid.js`, `input.js`). It describes what the game does today, not what it could do.
 
 ## Fun targets
 - **Primary:** Sensation. Every kill sprays glowing particles, the spring-mesh background grid ripples and sinks into gravity wells, bombs flash and shake the screen, and a generative synthwave loop and WebAudio SFX (with laser hum) back it up.
@@ -29,7 +29,7 @@ See [framework.md](../../docs/game-design/framework.md). Each target maps to a m
 | Resources | HP and shields, bombs (start 2, max 3 base, up to 6), geoms (score multiplier; XP in Endless), reroll and banish tokens (Spare Parts card adds more), weapon levels (1 to 5) |
 | Conflict | Nine enemy types unlocking by wave (wanderer, seeker, dodger, splitter, snake, lancer, tank, gravity well, spawner), four elites with health bars (Gunship, Broodmother, Lance, Juggernaut) plus three bosses; enemy HP and speed scale per wave and with build power |
 | Boundaries | Both modes: a 2400x1500 arena with a camera that follows the ship (eased look-ahead along movement only; aiming never moves it), and red arrows at the screen edge for nearby off-screen enemies (elites and a wave's last stragglers are always marked). Boss fights lock the camera onto one screen-sized boss arena with red walls until the boss dies |
-| Outcome | Run ends on death ("Signal Lost") or after beating The Eye ("Victory"); in Endless the run lasts until you die. Results show score, best, kills, multiplier and build; A retries at once, B goes to the title |
+| Outcome | Run ends on death ("Signal Lost") or after beating The Eye ("Victory"); in Endless the run lasts until you die. Results show score, best, kills, best multiplier, elites and bosses killed, and the build; A retries at once, B goes to the title |
 
 ## Controls
 | Input | Action |
@@ -39,13 +39,14 @@ See [framework.md](../../docs/game-design/framework.md). Each target maps to a m
 | RT (C; Space on a keyboard) | Bomb (gamepad A doesn't bomb, so a slipping thumb can't waste one). Mouse/touch: BOMB button |
 | LT / X (Z / Shift) | Ship ability. Mouse/touch: ability button |
 | A (Space/Enter, click, tap) | Confirm in menus; launch from title; retry on game over |
-| B (Backspace, right-click) | Back in menus; resume from pause; title from game over |
+| B (Backspace, right-click) | Back in menus; resume from pause; title from game over. In a draft: **Skip** (+1 reroll and 500 × multiplier points; a SKIP button for mouse and touch, and the phone's B reads Skip) |
 | X (Shift) | Banish the selected draft card (in the draft; also a button) |
 | Y (F or R) | Endless: open a banked upgrade draft (mouse/touch: the UPGRADE ×N button under the XP bar, shown while upgrades are banked). Reroll the draft (also a button) |
+| Left/right + A in the Next wave choice | As planned, or Hot wave (mouse/touch: tap a card, then tap it again or GO) |
 | Title: up/down + A | Menu (menu.js): Campaign, Endless, How to Play, Settings (Settings is also in the pause menu, and holds **Phone controller**) |
 | A phone (Settings → Phone controller) | The kit's shared phone layouts (`phone-pads.js`), no app: scan the QR code on the Phone controller screen (Back returns to Settings). The phone is a whole controller on every screen (the kit's `gamepad` layout: two sticks, A B X Y, the shoulders and Start), so nothing moves under the player's thumbs; only the labels change. In play the left stick moves, the right aims and fires, **Power** is on LT (and X), **Bomb** on RT, **Upgrade** on Y in Endless, and the pause button (Start) pauses; on every other screen A B X Y are OK, Back, Banish and Reroll for the menus and the draft. The game reads no Back button, so the phone shows none. Endless's pause menu still offers **Upgrade ×N** while upgrades are banked, for touch and mouse players and anyone who'd rather pause first. One phone at a time; it reads as a controller, so every gamepad text applies |
 | Title: left/right, LB/RB, tap ◀ ▶ | Choose ship (shown in its own panel) |
-| Start / Esc / P / on-screen pause button | Pause: Resume, Upgrade ×N (Endless, with upgrades banked), Restart, Settings, Quit to title. Mouse/touch: the two-bar button at the bottom centre in play (any finger, so it works while the other thumb steers) and at the end of the PICK / REROLL / BANISH row in the draft. Auto-pauses on the launcher overlay, lost focus, a lost controller or a tablet turned upright |
+| Start / Esc / P / on-screen pause button | Pause: Resume, Upgrade ×N (Endless, with upgrades banked), Restart, Settings, Quit to title. Mouse/touch: the two-bar button at the bottom centre in play (any finger, so it works while the other thumb steers) and at the end of the PICK / REROLL / BANISH / SKIP row in the draft. Auto-pauses on the launcher overlay, lost focus, a lost controller or a tablet turned upright |
 
 ## Inspirations
 | Game | Borrow | Change / avoid |
@@ -106,6 +107,31 @@ Mini-bosses with a health bar above them and their own attacks. Bombs take 35% o
 | Juggernaut | Telegraphs its charge path for 0.9s, rams at 950px/s, bursts into 12 bullets on impact | 16 | 220s |
 Campaign: one elite joins waves 3, 6 and 8 of every sector. Endless: first at 40s, then every 50s minus 6s per threat level (min 22s), 1 + threat/2 at a time, at most 4 alive.
 
+## Drafts, mods and fusions (1.20)
+**The draft screen.** Three cards (four with Wide Draft) under a title that names the kind of draft. Each card has a coloured band with its kind and rarity, a line icon from `glyphs.js` (one per mod and fusion, a family emblem for stat cards; drawn once and cached, glowing on High graphics), the name, the text, a red **But…** line for a trade-off, and a footer with its family and what it adds (★ when it reaches a tier). Below the cards: the tier the selected card unlocks, a strip of all seven families with their counts, and the buttons (mouse and touch) or prompts (controller and keyboard). The HUD is hidden behind it.
+
+**Kinds of draft.**
+| Kind | When | Cards |
+|---|---|---|
+| Choose an upgrade | After every wave; Endless level-ups | Rarity grows with the sector |
+| Hot wave reward | After a wave you chose to make hot (+1 reroll) | Rare or better |
+| Supply Drop | After waves 5 and 10; Endless every 5th upgrade | Rare or better |
+| Elite bounty | One per elite core collected (Endless: the next banked upgrade opens as a bounty) | Rare or better |
+| Chaos reward | After surviving Chaos Pact's two waves | Legendary only |
+A campaign wave's drafts come one after another (`queueDrafts`), then the Next wave choice.
+
+**Next wave choice.** Before campaign waves 2 to 9 (not during a Chaos Pact): **As planned**, or **Hot wave**: an extra elite and a 30% bigger swarm (`TUNING.route.density`), paid with a rare-or-better draft and +1 reroll. The HUD says HOT WAVE while it runs. Boss waves are never hot.
+
+**Elite cores.** A killed elite drops a gold core that flies to the ship after 0.6s (`TUNING.core`); collecting it banks a bounty draft (HUD: ELITE CORE ×N).
+
+**Skip.** B on any draft (not the Next wave choice) takes nothing and pays +1 reroll and 500 × multiplier points, so passing on weak cards is a real choice.
+
+**Mods (32).** The 20 from before 1.20 plus 12 new ones. Trade-offs show their downside on the card (Glass Cannon's, double damage but max HP 1, now has its own line). New trade-offs: Steady Aim (still: +80% damage, shots pierce everything; moving: 30% slower fire), Last Stand (at 1 HP: double damage and fire rate), High Stakes (multiplier cap +10, geoms count double; a hit resets it to x1), Hunted (+50% score and geoms; a 25% bigger, 10% faster swarm), Chaos Pact (campaign only: the next two waves are hot, then a Legendary-only draft). New ways to play: Graze Engine (enemy bullets passing within 46px cut the ability cooldown and score), Deflector Rounds (shots destroy enemy bullets), Tail Gun (the gun fires backwards at half damage), Gravity Rounds (hits pull nearby enemies in), Geom Sparks (each geom zaps the nearest enemy), Echo (a ghost 0.7s behind the ship fires the gun at 40%). Draft mods: Wide Draft (four cards). Cards that need a gun or bullets are only offered to ships that have them. Numbers in `TUNING.mods`.
+
+**Fusions (5).** Legendary cards offered only once both of their mods are owned, and then often (`fusionWeight`): Meltdown (Fission + Chain Reaction: 6 exploding shards), Comet (Momentum + Afterimage: ram through small enemies at full speed), Event Horizon (Singularity + Bomb Reactor: bomb black holes last twice as long and pull wider, every 25 eaten is a bomb), Jackpot (Greed + Overclock: at max multiplier geoms score 5x, every 150 gives a bomb), Frostbite (Cryo Rounds + Chain Reaction: slowed enemies shatter and freeze everything near them for 1.5s).
+
+**Pause and results.** Pause puts its menu on the left and the build (ship, weapon, families with their tiers, mods as icon chips) on the right. Results show the score large, four stat tiles (kills, best multiplier, elites, bosses), the build panel and the menu.
+
 ## Black holes (1.11, Geometry Wars 2 style)
 The gravity well enemy spawns **dormant** (a dashed red ring that doesn't pull). Shooting it wakes it up: an active black hole pulls in you, enemies, geoms and your bullets, swallows enemies and grows. After swallowing 14 enemies it goes **critical** (shudders and flashes for 1.6s) and **overloads**, bursting into a swarm of fast swarmers (4 + swallowed, max 22) and shoving you away. **Destroying** it first sets off a blast (190px + 8px per swallowed enemy) that kills nearby enemies (bosses and elites take 20 damage) and pays 100 x multiplier per swallowed enemy. The Eye's black holes spawn already active. Numbers in `TUNING.well`.
 
@@ -162,6 +188,7 @@ Tailored from [complete-game.md](../../docs/game-design/complete-game.md):
 - Endless pacing (`TUNING.endless`): threat climbs one campaign wave every 18 s; first level-up at 30 geoms, each level needs 30% more plus 8.
 
 ## Changelog
+- 1.20.0: **Better drafts, new mods and fusions.** The draft screen was redrawn (option A of three mock-ups): sharper cards with a rarity band, a line icon per mod (`glyphs.js`), a red **But…** line for trade-offs, the family it adds to, a strip of all seven families, and a SKIP button; the HUD no longer shows through. 12 new mods (five trade-offs, six that change how you fight, and Wide Draft) and 5 fusions offered once both parts are owned. Between campaign waves you choose the next wave as planned or hot for a rare draft; elites drop a core worth a bonus draft; skipping a draft pays a reroll and points; Chaos Pact trades two hot waves for a Legendary-only draft. Pause and results were restyled around the build. Fixed on the way: `openRoute` sets the draft screen itself. The touch test that tapped PICK at fixed coordinates now reads the buttons from `window.__game.draftButtons`, since the row moved from y 684 to 722.
 - 1.19.2: **Quieter Pulse Laser.** The Phantom's beam hum was a saw and square wave at 0.05, measured 21 dB louder than Twin Blaster fire and playing the whole time the beam is on. It is now a filtered triangle and sine with a slow pulse at 0.012 (`LASER_VOL` in `sfx.js`): 16 dB quieter, with the same peak as gunfire.
 - 1.19.0: **Graphics row for TVs.** Settings has a Graphics row again, Low or High. Low is where a TV or a slow device starts (the runtime's device hint), and it does less where a late wave costs the most: at most 250 sparks alive (900 on High) and fewer per burst, a grid half as fine (the bright lines keep their spacing), no live blur on HUD panels and big titles (the glow is drawn once and reused), tighter sprite margins, and 30 frames a second. High looks and plays exactly as before. With eleven rows, Settings puts them on the left and its title and the focused row's description in a column on the right.
 - 1.18.0: **A phone is a whole controller.** In play a phone shows the kit's full-controller layout instead of twin sticks: the same two sticks, plus A B X Y, the shoulders and a Start. Y opens a banked upgrade in Endless and Start pauses, without leaving play; Power is on LT and X, Bomb on RT. Menus and the draft use the same layout with OK, Back, Banish and Reroll, so the phone no longer swaps layouts under the player's thumbs. The pause menu's **Upgrade ×N** stays for touch and mouse players. Runtime files are kit v42 (`update-runtime`; adds `ui.js` and `fonts.js`), and the manifest lists `phones` as an input. Settings leaves out the kit's new Graphics row, which would change nothing here, so every row still fits above the description line.

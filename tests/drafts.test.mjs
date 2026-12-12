@@ -1,0 +1,217 @@
+// Drafts and the mods that change them: run with `node --test tests/*.test.mjs` (needs Playwright's Chromium).
+// Plays on a Deck-sized window with the keyboard (Enter = A, Backspace = B), plus one tablet tap.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { join, extname, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' }
+const DECK = { viewport: { width: 1280, height: 800 } }
+const TABLET = { viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true }
+
+let server
+let base
+let browser
+
+before(async () => {
+  server = http.createServer(async (req, res) => {
+    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '')
+    try {
+      const body = await readFile(join(ROOT, path || 'index.html'))
+      res.writeHead(200, { 'content-type': TYPES[extname(path || '.html')] ?? 'application/octet-stream' })
+      res.end(body)
+    } catch {
+      res.writeHead(404)
+      res.end()
+    }
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  base = `http://127.0.0.1:${server.address().port}/`
+  browser = await chromium.launch()
+})
+
+after(async () => {
+  await browser?.close()
+  await new Promise((resolve) => server?.close(resolve))
+})
+
+async function open(options = DECK) {
+  const context = await browser.newContext(options)
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', (err) => errors.push(err))
+  await page.goto(`${base}index.html?debug`)
+  await page.waitForFunction(() => window.__game && window.__ns)
+  return { context, page, errors }
+}
+
+/** A campaign (or Endless) run on a ship, safe from the swarm, playing. */
+async function startRun(page, { ship = 0, endless = false, wave } = {}) {
+  await page.evaluate(
+    ({ ship, endless, wave }) => {
+      const ns = window.__ns
+      ns.newRun(ship, endless)
+      ns.screen = 'playing'
+      ns.G.P.inv = 9999
+      if (wave) ns.G.wave = wave
+    },
+    { ship, endless, wave }
+  )
+}
+const screen = (page) => page.evaluate(() => window.__ns.screen)
+const draft = (page) => page.evaluate(() => window.__ns.G.draft && { kind: window.__ns.G.draft.kind, route: !!window.__ns.G.draft.route, cards: window.__ns.G.draft.cards })
+const pastLock = (page) => page.waitForTimeout(600) // a draft ignores input for its first moment
+const giveMod = (page, id) => page.evaluate((id) => window.__ns.applyCard({ kind: 'mod', id }), id)
+
+test('offers a fusion only once both of its mods are owned', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  const offered = () => page.evaluate(() => window.__ns.buildPool().some((c) => c.id === 'comet'))
+  assert.equal(await offered(), false)
+  await giveMod(page, 'momentum')
+  assert.equal(await offered(), false)
+  await giveMod(page, 'afterimage')
+  assert.equal(await offered(), true)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('skipping a draft gives a reroll and score, then offers the route choice', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  const before = await page.evaluate(() => ({ rerolls: window.__ns.G.rerolls, score: window.__ns.G.score, mult: window.__ns.G.mult }))
+  await page.evaluate(() => window.__ns.queueDrafts())
+  await pastLock(page)
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(100)
+  const after = await page.evaluate(() => ({ rerolls: window.__ns.G.rerolls, score: window.__ns.G.score }))
+  assert.equal(after.rerolls, before.rerolls + 1)
+  assert.equal(after.score, before.score + 500 * before.mult)
+  assert.equal(await screen(page), 'draft')
+  assert.equal((await draft(page)).route, true)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('choosing a hot wave makes the next wave hot and the draft after it rare or better', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await page.evaluate(() => window.__ns.openRoute())
+  await pastLock(page)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.__ns.screen === 'playing')
+  assert.deepEqual(await page.evaluate(() => [window.__ns.G.wave, window.__ns.G.hot]), [4, true])
+  await page.evaluate(() => window.__ns.queueDrafts())
+  const d = await draft(page)
+  assert.equal(d.kind, 'hot')
+  assert.ok(d.cards.length > 0 && d.cards.every((c) => c.rarity >= 1), JSON.stringify(d.cards))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('taking the next wave as planned keeps it normal', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await page.evaluate(() => window.__ns.openRoute())
+  await pastLock(page)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.__ns.screen === 'playing')
+  assert.deepEqual(await page.evaluate(() => [window.__ns.G.wave, window.__ns.G.hot]), [4, false])
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('an elite core flies to the ship and earns a bounty draft after the wave', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await page.evaluate(() => {
+    const e = window.__ns.spawnElite('gunship')
+    e.spawnT = 0
+    window.__ns.kill(e)
+  })
+  await page.waitForFunction(() => window.__ns.G.bounty === 1, null, { timeout: 4000 })
+  await page.evaluate(() => window.__ns.queueDrafts())
+  assert.equal((await draft(page)).kind, 'normal')
+  await pastLock(page)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(100)
+  const d = await draft(page)
+  assert.equal(d.kind, 'bounty')
+  assert.ok(d.cards.every((c) => c.rarity >= 1))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('Chaos Pact makes the next two waves hot, skips the route choice, then gives a Legendary-only draft', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await giveMod(page, 'chaos')
+  for (const wave of [4, 5]) {
+    await page.evaluate((n) => window.__ns.startWave(n), wave)
+    assert.equal(await page.evaluate(() => window.__ns.G.hot), true, `wave ${wave} is hot`)
+    await page.evaluate(() => window.__ns.queueDrafts())
+    if (wave === 4) {
+      await page.evaluate(() => window.__ns.afterDraft())
+      assert.equal(await screen(page), 'playing', 'no route choice during the pact')
+    }
+  }
+  const queue = await page.evaluate(() => window.__ns.G.draftQueue)
+  assert.ok(queue.includes('legend'), JSON.stringify(queue))
+  while ((await draft(page)).kind !== 'legend') await page.evaluate(() => window.__ns.afterDraft())
+  const d = await draft(page)
+  assert.ok(d.cards.length > 0 && d.cards.every((c) => c.rarity === 2), JSON.stringify(d.cards))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('Wide Draft deals four cards instead of three', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  await giveMod(page, 'wide')
+  await page.evaluate(() => window.__ns.openDraft())
+  assert.equal((await draft(page)).cards.length, 4)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('Tail Gun fires every shot backwards as well', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  await giveMod(page, 'tailgun')
+  await page.keyboard.down('ArrowRight') // arrows aim and fire during play
+  await page.waitForTimeout(300)
+  await page.keyboard.up('ArrowRight')
+  const dirs = await page.evaluate(() => window.__ns.G.bullets.map((b) => Math.sign(Math.round(b.vx))))
+  assert.ok(dirs.includes(1) && dirs.includes(-1), JSON.stringify(dirs))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('the draft SKIP button answers a tap on a tablet', async () => {
+  const { context, page, errors } = await open(TABLET)
+  await startRun(page, { endless: true })
+  const rerolls = await page.evaluate(() => {
+    window.__ns.G.drafted = 1 // no Supply Drop after this one
+    window.__ns.openDraft()
+    return window.__ns.G.rerolls
+  })
+  await pastLock(page)
+  const at = await page.evaluate(() => {
+    const r = window.__game.draftButtons.skip
+    const v = window.__game.view
+    const b = document.getElementById('game').getBoundingClientRect()
+    return { x: b.left + ((r.x + r.w / 2 + v.x) / v.w) * b.width, y: b.top + ((r.y + r.h / 2 + v.y) / v.h) * b.height }
+  })
+  await page.touchscreen.tap(at.x, at.y)
+  await page.waitForFunction(() => window.__ns.screen === 'playing', null, { timeout: 2000 })
+  assert.equal(await page.evaluate(() => window.__ns.G.rerolls), rerolls + 1)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
