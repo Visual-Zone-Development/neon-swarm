@@ -2,7 +2,7 @@
 
 > Twin-stick neon arena roguelite: blast geometric swarms on a warping grid, draft a new weapon or rule-bending mod after every wave, and beat three bosses.
 
-*Status: shipped · Version: 1.20.0*
+*Status: shipped · Version: 1.21.0*
 
 Reverse-engineered from the shipped code (`game.js`, `data.js`, `glyphs.js`, `sfx.js`, `grid.js`, `input.js`). It describes what the game does today, not what it could do.
 
@@ -118,7 +118,10 @@ Campaign: one elite joins waves 3, 6 and 8 of every sector. Endless: first at 40
 | Supply Drop | After waves 5 and 10; Endless every 5th upgrade | Rare or better |
 | Elite bounty | One per elite core collected (Endless: the next banked upgrade opens as a bounty) | Rare or better |
 | Chaos reward | After surviving Chaos Pact's two waves | Legendary only |
-A campaign wave's drafts come one after another (`queueDrafts`), then the Next wave choice.
+| Surge reward | Endless: after surviving a Surge (1.21) | Four cards, rare or better |
+| Beacon reward | Endless: a beacon held to full charge (1.21) | Rare or better |
+| Pact reward | Swarm Pact paid (1.21) | Rare or better |
+A campaign wave's drafts come one after another (`queueDrafts`), then the Next wave choice. Bonus drafts earned during a wave (`G.bonus`) join the queue; in Endless each is a banked upgrade (UPGRADE ×N) that opens as its kind.
 
 **Next wave choice.** Before campaign waves 2 to 9 (not during a Chaos Pact): **As planned**, or **Hot wave**: an extra elite and a 30% bigger swarm (`TUNING.route.density`), paid with a rare-or-better draft and +1 reroll. The HUD says HOT WAVE while it runs. Boss waves are never hot.
 
@@ -129,6 +132,22 @@ A campaign wave's drafts come one after another (`queueDrafts`), then the Next w
 **Mods (32).** The 20 from before 1.20 plus 12 new ones. Trade-offs show their downside on the card (Glass Cannon's, double damage but max HP 1, now has its own line). New trade-offs: Steady Aim (still: +80% damage, shots pierce everything; moving: 30% slower fire), Last Stand (at 1 HP: double damage and fire rate), High Stakes (multiplier cap +10, geoms count double; a hit resets it to x1), Hunted (+50% score and geoms; a 25% bigger, 10% faster swarm), Chaos Pact (campaign only: the next two waves are hot, then a Legendary-only draft). New ways to play: Graze Engine (enemy bullets passing within 46px cut the ability cooldown and score), Deflector Rounds (shots destroy enemy bullets), Tail Gun (the gun fires backwards at half damage), Gravity Rounds (hits pull nearby enemies in), Geom Sparks (each geom zaps the nearest enemy), Echo (a ghost 0.7s behind the ship fires the gun at 40%). Draft mods: Wide Draft (four cards). Cards that need a gun or bullets are only offered to ships that have them. Numbers in `TUNING.mods`.
 
 **Fusions (5).** Legendary cards offered only once both of their mods are owned, and then often (`fusionWeight`): Meltdown (Fission + Chain Reaction: 6 exploding shards), Comet (Momentum + Afterimage: ram through small enemies at full speed), Event Horizon (Singularity + Bomb Reactor: bomb black holes last twice as long and pull wider, every 25 eaten is a bomb), Jackpot (Greed + Overclock: at max multiplier geoms score 5x, every 150 gives a bomb), Frostbite (Cryo Rounds + Chain Reaction: slowed enemies shatter and freeze everything near them for 1.5s).
+
+## Endless risks and pacts (1.21)
+Picked from mock-ups (canvas page "Endless risks"): Overdrive option 2, beacons option 2, pacts option 1. Numbers in `TUNING.surge`, `TUNING.beacon` and `TUNING.pact`.
+
+**Surge (Endless).** Every normal Endless draft adds one more card (a fourth, or a fifth with Wide Draft), **Not yet** (orange band, SURGE · 45 S): take nothing now; for 45 s the swarm is 30% bigger and an elite arrives at once. Survive it and a banked upgrade opens as a Surge reward: four cards, rare or better. It is called Surge in the game because Overdrive is already a mod. It can't be banished, and isn't offered while a Surge runs. With Wide Draft the draft has five cards (narrow cards shorten family names to three letters).
+
+**Beacons (Endless).** The first appears 70 s in, then 80 s after the last one went, 450–800 px from the ship (a gold arrow at the screen edge points to it). Inside its 150 px ring it charges in 6 s while the swarm is 50% bigger; outside it drains over 10 s, and after 40 s spent outside it it goes. Full charge banks a rare-or-better upgrade. The HUD says GONE IN m:ss, or HOLD THE BEACON while you're in it.
+
+**Pacts (campaign and Endless).** A normal draft has a 30% chance to offer one pact in place of its last card (red band, PACT · its seconds), never while one runs. A pact costs something for a few seconds, then pays; die first and it pays nothing. While it runs the HUD shows a panel with its time left and payoff, and the ship a shrinking red ring with what it costs.
+| Pact | For | Then | Offered when |
+|---|---|---|---|
+| Overheat | 40 s: gun fires 30% slower | Weapon +2 levels | A gun below max level |
+| Blackout | 40 s: no bombs | +1 bomb slot, all slots full | The ship has bombs |
+| Brittle | 30 s: 1 max HP | Max HP back, +1, full heal | Not Glass Cannon |
+| Swarm | 40 s: swarm 30% bigger | A rare-or-better draft (after the wave; banked in Endless) | Always |
+| Drought | 30 s: geoms don't raise the multiplier (it doesn't decay either) | Multiplier jumps to its cap | Below the cap |
 
 **Pause and results.** Pause puts its menu on the left and the build (ship, weapon, families with their tiers, mods as icon chips) on the right. Results show the score large, four stat tiles (kills, best multiplier, elites, bosses), the build panel and the menu.
 
@@ -188,6 +207,7 @@ Tailored from [complete-game.md](../../docs/game-design/complete-game.md):
 - Endless pacing (`TUNING.endless`): threat climbs one campaign wave every 18 s; first level-up at 30 geoms, each level needs 30% more plus 8.
 
 ## Changelog
+- 1.21.0: **Endless risks and pacts.** From the "Endless risks" mock-ups: the **Surge** card in Endless drafts (take nothing now, survive 45 s of a bigger swarm and an elite, then a draft of four, rare or better), **beacons** in the Endless arena (hold the ring to charge it while the swarm grows, for a bonus draft), and **pact cards** in both modes (a downside for 30 to 40 s, then a payoff: Overheat, Blackout, Brittle, Swarm, Drought). New glyphs for them in `glyphs.js`. The two touch tests that held a thumb "over the middle card" at fixed coordinates now read the selected card's rect from `window.__game.draftCardRect`, since an Endless draft has four cards and x 640 fell in a gap.
 - 1.20.0: **Better drafts, new mods and fusions.** The draft screen was redrawn (option A of three mock-ups): sharper cards with a rarity band, a line icon per mod (`glyphs.js`), a red **But…** line for trade-offs, the family it adds to, a strip of all seven families, and a SKIP button; the HUD no longer shows through. 12 new mods (five trade-offs, six that change how you fight, and Wide Draft) and 5 fusions offered once both parts are owned. Between campaign waves you choose the next wave as planned or hot for a rare draft; elites drop a core worth a bonus draft; skipping a draft pays a reroll and points; Chaos Pact trades two hot waves for a Legendary-only draft. Pause and results were restyled around the build. Fixed on the way: `openRoute` sets the draft screen itself. The touch test that tapped PICK at fixed coordinates now reads the buttons from `window.__game.draftButtons`, since the row moved from y 684 to 722.
 - 1.19.2: **Quieter Pulse Laser.** The Phantom's beam hum was a saw and square wave at 0.05, measured 21 dB louder than Twin Blaster fire and playing the whole time the beam is on. It is now a filtered triangle and sine with a slow pulse at 0.012 (`LASER_VOL` in `sfx.js`): 16 dB quieter, with the same peak as gunfire.
 - 1.19.0: **Graphics row for TVs.** Settings has a Graphics row again, Low or High. Low is where a TV or a slow device starts (the runtime's device hint), and it does less where a late wave costs the most: at most 250 sparks alive (900 on High) and fewer per burst, a grid half as fine (the bright lines keep their spacing), no live blur on HUD panels and big titles (the glow is drawn once and reused), tighter sprite margins, and 30 frames a second. High looks and plays exactly as before. With eleven rows, Settings puts them on the left and its title and the focused row's description in a column on the right.

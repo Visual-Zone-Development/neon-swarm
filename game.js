@@ -11,7 +11,7 @@ import { sfx, music, initSfx } from './sfx.js'
 import { Grid } from './grid.js'
 import { drawGlyph } from './glyphs.js'
 import { SS, SHAPES, makeSprite, poly } from './shapes.js'
-import { WEAPONS, PASSIVES, STATS, MODS, FUSIONS, ALL_MODS, SHIPS, RARITY, MAX_LVL, FAMILIES, FAMILY_TIERS } from './data.js'
+import { WEAPONS, PASSIVES, STATS, MODS, FUSIONS, ALL_MODS, PACTS, SHIPS, RARITY, MAX_LVL, FAMILIES, FAMILY_TIERS } from './data.js'
 
 // ---------- tuning ----------
 // Gameplay numbers live here so balancing is quick.
@@ -50,6 +50,15 @@ const TUNING = {
   route: { density: 1.3, firstWave: 2, skipScore: 500 }, // density also sets Chaos Pact's waves
   // Elites drop a core; collecting it earns a bonus rare-or-better draft after the wave (Endless: a banked upgrade).
   core: { delay: 0.6, speed: 320 },
+  // Endless risks. Surge: a card in Endless drafts that takes nothing now; `time` seconds of a bigger swarm
+  // and an elite, then a banked draft of four, rare or better.
+  surge: { time: 45, density: 1.3 },
+  // Beacons (Endless): one appears `first` s in, then every `every` s, far from the ship. Standing inside its
+  // ring (r) charges it in `fill` s while the swarm grows (density); outside it drains in `drain` s. It leaves
+  // after `life` s spent outside it. Full: a banked rare-or-better draft.
+  beacon: { first: 70, every: 80, life: 40, r: 150, fill: 6, drain: 10, density: 1.5, minDist: 450, maxDist: 800 },
+  // Pacts (both modes): the chance that a normal draft offers one, in place of its last card.
+  pact: { chance: 0.3, overheatRate: 0.7, swarm: 1.3 },
   // Ship abilities (LT). cd = cooldown in seconds, t = how long it lasts.
   ability: {
     // Barrage (Interceptor): fire-rate burst with piercing bolts; each kill adds killAdd seconds, up to maxAdd.
@@ -296,6 +305,40 @@ function blit(img, x, y, ang = 0, scale = 1, alpha = 1) {
 }
 
 // ---------- world ----------
+/** A beacon: a gold ring to hold, its charge drawn round the edge, and what to do under it. */
+function drawBeacon(b) {
+  const C = TUNING.beacon
+  worldT()
+  const fading = !b.inside && b.charge === 0 && b.life < 5
+  const a = Math.min(1, b.t * 2) * (fading ? 0.45 + 0.55 * Math.abs(Math.sin(G.time * 8)) : 1)
+  ctx.globalAlpha = a
+  ctx.fillStyle = b.inside ? 'rgba(255,201,60,0.12)' : 'rgba(255,201,60,0.06)'
+  ctx.beginPath()
+  ctx.arc(b.x, b.y, C.r, 0, TAU)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,201,60,0.45)'
+  ctx.lineWidth = 3
+  ctx.stroke()
+  ctx.setLineDash([10, 12])
+  ctx.beginPath()
+  ctx.arc(b.x, b.y, C.r * 0.7 + Math.sin(G.time * 4) * 5, 0, TAU)
+  ctx.stroke()
+  ctx.setLineDash([])
+  if (b.charge > 0) {
+    ctx.strokeStyle = '#ffc93c'
+    ctx.lineWidth = 9
+    ctx.beginPath()
+    ctx.arc(b.x, b.y, C.r, -Math.PI / 2, -Math.PI / 2 + TAU * b.charge)
+    ctx.stroke()
+  }
+  blit(glyphSprite('beacon', '#ffc93c', 56), b.x, b.y, G.time * 0.6, 1, a)
+  worldT()
+  ctx.globalAlpha = a
+  const busy = b.inside || b.charge > 0
+  text(busy ? `CHARGING ${Math.floor(b.charge * 100)}%` : 'BEACON', b.x, b.y + C.r + 36, 28, '#ffc93c', 'center', 700, LOGO)
+  text(b.inside ? 'Stay inside · leaving drains it' : 'Fly in and hold the ring', b.x, b.y + C.r + 66, 24, '#ffe9b0', 'center', 600)
+  ctx.globalAlpha = 1
+}
 // The grid is a point every 40 units, a brighter line every 4th; on Low every 80 with every 2nd
 // brighter, so the bright lines keep their 160 spacing with a quarter of the points to move and draw.
 const newGrid = () => (lowGfx() ? new Grid(L, T, R, B, 80, 2) : new Grid(L, T, R, B, 40))
@@ -598,7 +641,14 @@ const has = (id) => G.P.mods.has(id)
 /** Last Stand is on: the mod, and down to the last HP. */
 const lastStand = () => has('laststand') && G.P.hp === 1
 /** How much bigger the swarm is than the difficulty makes it: Hunted, a hot wave and Chaos Pact. */
-const densityMul = () => (has('hunted') ? TUNING.mods.hunted.size : 1) * (G.hot ? TUNING.route.density : 1)
+const densityMul = () =>
+  (has('hunted') ? TUNING.mods.hunted.size : 1) *
+  (G.hot ? TUNING.route.density : 1) *
+  (G.surge > 0 ? TUNING.surge.density : 1) *
+  (G.beacon?.inside ? TUNING.beacon.density : 1) *
+  (pactOn('swarm') ? TUNING.pact.swarm : 1)
+/** Whether pact `id` is running. */
+const pactOn = (id) => G.pact?.id === id
 /** Hunted pays 50% more score. */
 const huntedMul = () => (has('hunted') ? TUNING.mods.hunted.score : 1)
 /** The player's top speed. */
@@ -699,6 +749,11 @@ function newRun(shipIdx, endless = false) {
     chaos: 0, // Chaos Pact: cursed waves still to survive
     bounty: 0, // elite cores collected this wave (campaign): each is a bonus draft after it
     bountyBank: 0, // Endless: banked upgrades that open as a bounty draft
+    bonus: [], // bonus drafts earned (surge, beacon, pact): after the wave, or banked upgrades in Endless
+    surge: 0, // Endless: seconds of Surge left
+    beacon: null, // Endless: { x, y, life, charge, inside }
+    beaconT: TUNING.beacon.first,
+    pact: null, // { id, t, T, hp }
     cores: [],
     sparkT: 0,
     jackpotN: 0,
@@ -915,6 +970,7 @@ function cardFam(c) {
   if (c.kind === 'weapon' || c.kind === 'wlevel') return WEAPONS[c.id].fam
   if (c.kind === 'passive' || c.kind === 'plevel') return PASSIVES[c.id].fam
   if (c.kind === 'stat') return statDef(c.id).fam
+  if (c.kind === 'surge' || c.kind === 'pact') return null
   return modDef(c.id)?.fam
 }
 /** How many cards of each family the build holds. Maxed weapons and passives count double. */
@@ -1979,7 +2035,7 @@ function dmgMul() {
 const barraging = () => G.P.ship.ability === 'barrage' && G.P.abil.t > 0
 function fireRate() {
   const P = G.P
-  return P.stats.rate * (barraging() ? TUNING.ability.barrage.rate : 1) * (P.mods.has('overclock') ? 1 + Math.min(G.mult, 10) / 10 : 1) * (syn('velocity') >= 2 && P.moving ? 1.2 : 1) * (P.mods.has('overdrive') ? 1.4 : 1) * (P.mods.has('steady') && P.moving ? TUNING.mods.steady.movingRate : 1) * (lastStand() ? TUNING.mods.lastStand.rate : 1)
+  return P.stats.rate * (barraging() ? TUNING.ability.barrage.rate : 1) * (P.mods.has('overclock') ? 1 + Math.min(G.mult, 10) / 10 : 1) * (syn('velocity') >= 2 && P.moving ? 1.2 : 1) * (P.mods.has('overdrive') ? 1.4 : 1) * (P.mods.has('steady') && P.moving ? TUNING.mods.steady.movingRate : 1) * (lastStand() ? TUNING.mods.lastStand.rate : 1) * (pactOn('overheat') ? TUNING.pact.overheatRate : 1)
 }
 
 function damage(e, amt, canCrit = true) {
@@ -2218,7 +2274,7 @@ function fireLaser(w, a, x, y, dt) {
 
 function bomb() {
   const P = G.P
-  if (P.bombs <= 0 || !P.alive) {
+  if (P.bombs <= 0 || !P.alive || pactOn('blackout')) {
     sfx.deny()
     return
   }
@@ -2252,6 +2308,7 @@ function bomb() {
 const multCap = () => (syn('harvest') >= 3 ? TUNING.mult.capHarvest : TUNING.mult.cap) + (has('stakes') ? TUNING.mods.stakes.cap : 0)
 function gainMult(n) {
   G.multT = 0
+  if (pactOn('drought')) return
   if (G.mult >= multCap()) return
   G.multProg += n
   while (G.multProg >= TUNING.mult.perStep && G.mult < multCap()) {
@@ -3083,6 +3140,7 @@ function updatePlay(rawDt) {
   updateContacts()
   updateGeoms(dt)
   updateHazards(dt)
+  updateRisks(dt)
   compact(G.enemies)
 
   if (G.P.alive) decayMult(dt)
@@ -3184,23 +3242,26 @@ function drawCards(n, exclude = []) {
   }
   return out
 }
-const draftSize = () => (G.P.mods.has('wide') ? 4 : 3)
+const draftSize = (kind) => (G.P.mods.has('wide') || kind === 'surge' ? 4 : 3)
 // What each kind of draft is called, the line under it, and its rarity.
 const DRAFT_KINDS = {
   normal: { title: 'CHOOSE AN UPGRADE', rw: null },
   hot: { title: 'HOT WAVE REWARD', sub: 'Rare or better', color: '#ff7a2f', rw: 'rare' },
   supply: { title: 'SUPPLY DROP', sub: 'Bonus draft: rare or better', color: '#d8ff3a', rw: 'rare' },
   bounty: { title: 'ELITE BOUNTY', sub: 'Bonus draft from an elite core: rare or better', color: '#ffc93c', rw: 'rare' },
-  legend: { title: 'CHAOS REWARD', sub: 'You survived the Chaos Pact: Legendary only', color: '#ffc93c', rw: 'legend' }
+  legend: { title: 'CHAOS REWARD', sub: 'You survived the Chaos Pact: Legendary only', color: '#ffc93c', rw: 'legend' },
+  surge: { title: 'SURGE REWARD', sub: 'You survived the surge: four cards, rare or better', color: '#ff7a2f', rw: 'rare' },
+  beacon: { title: 'BEACON REWARD', sub: 'Bonus draft from a beacon: rare or better', color: '#ffc93c', rw: 'rare' },
+  pact: { title: 'PACT REWARD', sub: 'Your pact paid: rare or better', color: '#ff4d6d', rw: 'rare' }
 }
 /** Open a draft. In Endless, a banked elite core opens as a bounty. */
 function openDraft(kind = 'normal') {
   if (G.endless && kind === 'normal' && G.bountyBank > 0) {
     G.bountyBank--
     kind = 'bounty'
-  }
+  } else if (G.endless && kind === 'normal' && G.bonus.length) kind = G.bonus.shift()
   G.draftRw = DRAFT_KINDS[kind].rw
-  const cards = drawCards(draftSize())
+  const cards = dealCards(kind)
   G.draft = { kind, cards, sel: Math.min(1, cards.length - 1), t: 0, downs: new Set() }
   screen = 'draft'
   menuLock = 0.45
@@ -3208,12 +3269,149 @@ function openDraft(kind = 'normal') {
   sfx.laser(false)
   G.laserOn = false
 }
+/** A draft's cards. A normal draft may offer a pact in place of its last card, and in Endless it adds the Surge card. */
+function dealCards(kind) {
+  const cards = drawCards(draftSize(kind))
+  if (kind === 'normal' && !G.pact && cards.length && Math.random() < TUNING.pact.chance) {
+    const p = pickPact()
+    if (p) cards[cards.length - 1] = p
+  }
+  if (kind === 'normal' && G.endless && !G.surge) cards.push({ kind: 'surge', id: 'surge', rarity: 1 })
+  return cards
+}
+/** Whether this ship can take pact p: it needs what the pact takes away, and must gain from its payoff. */
+function pactOk(p) {
+  const P = G.P
+  if (p.needs === 'gun') return P.weapons.some((w) => w.id !== 'laser' && w.lvl < MAX_LVL)
+  if (p.needs === 'bombs') return !P.ship.noBombs
+  if (p.id === 'brittle') return !P.mods.has('glass') && P.maxHp > 1
+  if (p.id === 'drought') return G.mult < multCap()
+  return true
+}
+function pickPact() {
+  const ok = PACTS.filter((p) => pactOk(p) && !G.banished.has('pact:' + p.id))
+  return ok.length ? { kind: 'pact', id: pick(ok).id, rarity: 1 } : null
+}
+const pactDef = (id) => PACTS.find((p) => p.id === id)
+/** A bonus draft: after this wave in the campaign, a banked upgrade in Endless. */
+function bankBonus(kind) {
+  G.bonus.push(kind)
+  if (G.endless) G.pending++
+}
+function startSurge() {
+  G.surge = TUNING.surge.time
+  const kinds = Object.keys(ELITES).filter((k) => ELITES[k].fromT <= G.time)
+  spawnElite(pick(kinds.length ? kinds : ['gunship']))
+  G.synNote = { text: 'SURGE', sub: `Survive ${TUNING.surge.time} s for a draft of four, rare or better`, color: '#ff7a2f', t: 3.5 }
+}
+function startPact(id) {
+  const P = G.P
+  const def = pactDef(id)
+  G.pact = { id, t: def.t, T: def.t, hp: 0 }
+  if (id === 'brittle') {
+    G.pact.hp = P.maxHp
+    P.maxHp = 1
+    P.hp = Math.min(P.hp, 1)
+  }
+}
+function payPact() {
+  const P = G.P
+  const { id, hp } = G.pact
+  G.pact = null
+  if (id === 'overheat') {
+    const w = P.weapons.find((w) => w.id !== 'laser')
+    if (w) w.lvl = Math.min(MAX_LVL, w.lvl + 2)
+  } else if (id === 'blackout') {
+    P.bombMax++
+    P.bombs = P.bombMax
+  } else if (id === 'brittle') {
+    P.maxHp += hp // anything gained while it ran (a Hull Plating, Fortress) is kept on top
+    P.hp = P.maxHp
+  } else if (id === 'swarm') bankBonus('pact')
+  else if (id === 'drought') {
+    G.mult = multCap()
+    G.multProg = 0
+    G.bestMult = Math.max(G.bestMult, G.mult)
+  }
+  recomputeSyn(false)
+  G.power = buildPower()
+  popup(P.x, P.y - 48, 'PACT PAID', '#ff4d6d', 32)
+  popup(P.x, P.y - 18, pactDef(id).reward.replace('Then: ', '').replace(/\.$/, ''), '#ffc93c', 24)
+  ring(P.x, P.y, 200, '#ff4d6d', 0.5, 5)
+  sfx.levelUp()
+  rumble(0.4, 0.3, 200)
+}
+/** Surge, pacts and beacons, once a frame of play. */
+function updateRisks(dt) {
+  const P = G.P
+  if (!P.alive) return
+  if (G.surge > 0 && (G.surge -= dt) <= 0) {
+    G.surge = 0
+    bankBonus('surge')
+    popup(P.x, P.y - 48, 'SURGE SURVIVED', '#ff7a2f', 32)
+    popup(P.x, P.y - 18, 'RARE UPGRADE BANKED', '#ffffff', 24)
+    ring(P.x, P.y, 200, '#ff7a2f', 0.5, 5)
+    sfx.buy()
+  }
+  if (G.pact && (G.pact.t -= dt) <= 0) payPact()
+  if (G.endless) updateBeacon(dt)
+}
+function spawnBeacon() {
+  const P = G.P
+  const C = TUNING.beacon
+  let best = null
+  for (let i = 0; i < 24; i++) {
+    const a = rand(TAU)
+    const d = C.minDist + rand(C.maxDist - C.minDist)
+    const x = clamp(P.x + Math.cos(a) * d, L + C.r + 40, R - C.r - 40)
+    const y = clamp(P.y + Math.sin(a) * d, T + C.r + 40, B - C.r - 40)
+    best = { x, y }
+    if (Math.hypot(x - P.x, y - P.y) >= C.minDist) break
+  }
+  G.beacon = { ...best, life: C.life, charge: 0, inside: false, t: 0 }
+  G.synNote = { text: 'BEACON', sub: 'Hold the ring to charge it for a bonus draft', color: '#ffc93c', t: 3.5 }
+  sfx.levelUp()
+}
+function updateBeacon(dt) {
+  const C = TUNING.beacon
+  const P = G.P
+  const b = G.beacon
+  if (!b) {
+    if ((G.beaconT -= dt) <= 0) spawnBeacon()
+    return
+  }
+  b.t += dt
+  b.inside = Math.hypot(P.x - b.x, P.y - b.y) < C.r
+  if (b.inside) b.charge += dt / C.fill
+  else {
+    b.charge = Math.max(0, b.charge - dt / C.drain)
+    b.life -= dt
+  }
+  if (b.charge >= 1) {
+    G.beacon = null
+    G.beaconT = C.every
+    bankBonus('beacon')
+    popup(P.x, P.y - 48, 'BEACON CHARGED', '#ffc93c', 32)
+    popup(P.x, P.y - 18, 'RARE UPGRADE BANKED', '#ffffff', 24)
+    ring(b.x, b.y, 320, '#ffc93c', 0.6, 6)
+    grid.force(b.x, b.y, 40, 600)
+    sfx.buy()
+    rumble(0.4, 0.3, 200)
+  } else if (b.life <= 0) {
+    G.beacon = null
+    G.beaconT = C.every
+    ring(b.x, b.y, 200, '#ffc93c', 0.4, 3)
+  }
+}
+
 /** After a campaign wave: the drafts it earned, one after another. */
 function queueDrafts() {
   const q = [G.hot ? 'hot' : 'normal']
   if (G.wave === 5 || G.wave === 10) q.push('supply')
   for (let i = 0; i < G.bounty; i++) q.push('bounty')
   G.bounty = 0
+  q.push(...G.bonus)
+  G.bonus = []
   if (G.chaos > 0 && --G.chaos === 0) q.push('legend')
   if (G.hot) G.rerolls++
   G.draftQueue = q
@@ -3239,6 +3437,12 @@ function cardInfo(c) {
       const s = statDef(c.id)
       return { kind: s.only ? 'SHIP UPGRADE' : 'UPGRADE', name: s.name, desc: s.desc, color: FAMILIES[s.fam].color, glyph: 'fam-' + s.fam }
     }
+    case 'surge':
+      return { kind: 'SURGE', tag: `${TUNING.surge.time} S`, band: '#ff7a2f', name: 'Not yet', desc: 'Take nothing now.', bad: `${TUNING.surge.time} s: a 30% bigger swarm and an elite.`, then: 'Then: four cards, rare or better.', footer: 'BETTER LATER', color: '#ff7a2f', glyph: 'surge' }
+    case 'pact': {
+      const p = pactDef(c.id)
+      return { kind: 'PACT', tag: `${p.t} S`, band: '#ff4d6d', name: p.name, desc: '', bad: p.curse, then: p.reward, footer: 'PAYS OUT AT 0:00', footerShort: 'PAYS AT 0:00', color: '#ff4d6d', glyph: 'pact' }
+    }
     default: {
       const m = modDef(c.id)
       const parts = m.fusion ? m.parts.map((id) => modDef(id).name).join(' + ') : null
@@ -3252,6 +3456,7 @@ function newWeaponLevel() {
 }
 function applyCard(c) {
   const P = G.P
+  if (applyRisk(c)) return
   if (c.kind === 'weapon') {
     P.weapons.push({ id: c.id, lvl: newWeaponLevel(), cd: 0 })
     P.cur = P.weapons.length - 1
@@ -3272,13 +3477,20 @@ function applyCard(c) {
   }
   recomputeSyn()
 }
+/** A draft card that isn't an upgrade: the Surge card and pacts. Returns whether c was one. */
+function applyRisk(c) {
+  if (c.kind === 'surge') startSurge()
+  else if (c.kind === 'pact') startPact(c.id)
+  else return false
+  return true
+}
 // The draft's layout in the 1280×800 box: three cards (four with Wide Draft) and, for mouse and touch,
 // a row of buttons along the bottom. The selected card rises a little.
 const DRAFT_Y = 178
 const DRAFT_H = 440
 function draftCardRect(i, n, sel = false) {
-  const w = n >= 4 ? 270 : n === 2 ? 400 : 340
-  const gap = n >= 4 ? 24 : n === 2 ? 48 : 32
+  const w = n >= 5 ? 218 : n === 4 ? 270 : n === 2 ? 400 : 340
+  const gap = n >= 5 ? 16 : n === 4 ? 24 : n === 2 ? 48 : 32
   return { x: BW / 2 - (n * w + (n - 1) * gap) / 2 + i * (w + gap), y: DRAFT_Y - (sel ? 16 : 0), w, h: DRAFT_H + (sel ? 16 : 0) }
 }
 const DRAFT_BTN = {
@@ -3344,12 +3556,12 @@ function updateDraft(dt) {
   } else if (input.pressed('y') || tapIn(DRAFT_BTN.reroll)) {
     if (G.rerolls > 0) {
       G.rerolls--
-      d.cards = drawCards(draftSize())
+      d.cards = dealCards(d.kind)
       d.sel = clamp(d.sel, 0, Math.max(0, d.cards.length - 1))
       sfx.buy()
     } else sfx.deny()
   } else if (input.pressed('x') || tapIn(DRAFT_BTN.banish)) {
-    if (G.banishes > 0 && d.cards.length) {
+    if (G.banishes > 0 && d.cards.length && d.cards[d.sel].kind !== 'surge') {
       G.banishes--
       const c = d.cards[d.sel]
       G.banished.add(cardKey(c))
@@ -4100,6 +4312,7 @@ function drawWorld() {
     ctx.stroke()
     ctx.globalAlpha = 1
   }
+  if (G.beacon) drawBeacon(G.beacon)
   drawMines()
 
   // Player bullets.
@@ -4190,6 +4403,20 @@ function drawWorld() {
     ctx.arc(P.x, P.y, 36 + Math.sin(G.time * 7) * 3, 0, TAU)
     ctx.stroke()
   }
+  if (P.alive && G.pact) {
+    // A pact: a red ring and what it costs, until it pays.
+    ctx.strokeStyle = '#ff4d6d'
+    ctx.globalAlpha = 0.55
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(P.x, P.y, 44, -Math.PI / 2, -Math.PI / 2 + (TAU * G.pact.t) / G.pact.T)
+    ctx.stroke()
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.globalAlpha = 0.9
+    text(pactDef(G.pact.id).hud, P.x, P.y + 72, 24, '#ff8a8a', 'center', 700)
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = 1
+  }
   if (P.alive && P.comet) {
     ctx.strokeStyle = '#ffffff'
     ctx.globalAlpha = 0.6
@@ -4245,6 +4472,20 @@ function drawWorld() {
   }
 }
 
+/** A running pact under the wave line: its name and time left, a bar, and what it pays. */
+function drawPactPanel(y) {
+  const p = pactDef(G.pact.id)
+  const pw = 520
+  const x = W / 2 - pw / 2
+  panel(x, y, pw, 94, '#ff4d6d', 'rgba(40,8,18,0.86)')
+  text(p.name.toUpperCase(), x + 16, y + 30, 24, '#ff4d6d', 'left')
+  text(mmss(Math.ceil(G.pact.t)), x + pw - 16, y + 30, 24, '#ffffff', 'right')
+  ctx.fillStyle = '#3a1420'
+  ctx.fillRect(x + 16, y + 42, pw - 32, 8)
+  ctx.fillStyle = '#ff4d6d'
+  ctx.fillRect(x + 16, y + 42, ((pw - 32) * G.pact.t) / G.pact.T, 8)
+  text(p.reward, x + pw / 2, y + 80, fitSize(p.reward, pw - 32, 24), '#ffc93c', 'center', 600)
+}
 function drawHud() {
   const P = G.P
   screenT()
@@ -4288,6 +4529,21 @@ function drawHud() {
     if (G.hot && !G.boss) text(G.chaos > 0 ? `CHAOS PACT  ·  ${G.chaos} WAVE${G.chaos > 1 ? 'S' : ''} TO SURVIVE` : 'HOT WAVE  ·  RARE DRAFT AFTER', W / 2, 92, 24, '#ff7a2f')
     if (G.bounty > 0 && !G.boss) text(`ELITE CORE ×${G.bounty}  ·  BONUS DRAFT AFTER`, W / 2, G.hot ? 120 : 92, 24, '#ffc93c')
   }
+  // What's at stake right now: a Surge, a beacon, a pact, and a pact's bonus draft after the wave.
+  let ry = G.endless ? (upgradeShown() ? 184 : 122) : G.boss ? 150 : 92 + (G.hot ? 28 : 0) + (G.bounty > 0 ? 28 : 0)
+  if (!G.endless && G.bonus.length && !G.boss) {
+    text(`BONUS DRAFT${G.bonus.length > 1 ? ` ×${G.bonus.length}` : ''}  ·  AFTER THIS WAVE`, W / 2, ry, 24, '#ffc93c')
+    ry += 28
+  }
+  if (G.surge > 0) {
+    text(`SURGE  ${mmss(Math.ceil(G.surge))}  ·  SURVIVE FOR A RARE UPGRADE`, W / 2, ry, 24, '#ff7a2f')
+    ry += 28
+  }
+  if (G.beacon) {
+    text(G.beacon.inside ? 'HOLD THE BEACON  ·  THE SWARM IS COMING' : `A BEACON IS OUT THERE  ·  GONE IN ${mmss(Math.ceil(G.beacon.life))}`, W / 2, ry, 24, '#ffc93c')
+    ry += 28
+  }
+  if (G.pact) drawPactPanel(ry - 12)
   if (G.boss && !G.boss.dead && G.boss.spawnT <= 0) {
     const b = G.boss
     const bw = 520
@@ -4358,10 +4614,11 @@ function drawHud() {
   }
   const n = G.synNote
   if (n && screen === 'playing') {
-    const ny = upgradeShown() ? 30 : 0 // clear of the UPGRADE button
+    // Clear of the UPGRADE button and of the Surge, beacon and pact lines above.
+    const ny = Math.max(168 + (upgradeShown() ? 30 : 0), G.pact ? ry + 124 : ry + 16)
     ctx.globalAlpha = Math.min(1, n.t)
-    text(n.text, W / 2, 168 + ny, 30, n.color)
-    text(n.sub, W / 2, 202 + ny, 24, '#ffffff', 'center', 600)
+    text(n.text, W / 2, ny, 30, n.color)
+    text(n.sub, W / 2, ny + 34, 24, '#ffffff', 'center', 600)
     ctx.globalAlpha = 1
   }
 }
@@ -4422,6 +4679,24 @@ function drawRadar() {
     ctx.lineTo(ex + Math.cos(a + 2.4) * s, ey + Math.sin(a + 2.4) * s)
     ctx.lineTo(ex + Math.cos(a - 2.4) * s, ey + Math.sin(a - 2.4) * s)
     ctx.fill()
+  }
+  // The beacon, wherever it is: a big gold arrow at the edge.
+  const b = G.beacon
+  if (b) {
+    const sx = b.x - cam.x
+    const sy = b.y - cam.y
+    if (sx < -60 || sx > W + 60 || sy < -60 || sy > H + 60) {
+      const ex = clamp(sx, 20, W - 20)
+      const ey = clamp(sy, 20, H - 20)
+      const a = Math.atan2(sy - ey, sx - ex)
+      ctx.globalAlpha = 0.7 + Math.sin(clock * 6) * 0.3
+      ctx.fillStyle = '#ffc93c'
+      ctx.beginPath()
+      ctx.moveTo(ex + Math.cos(a) * 18, ey + Math.sin(a) * 18)
+      ctx.lineTo(ex + Math.cos(a + 2.4) * 18, ey + Math.sin(a + 2.4) * 18)
+      ctx.lineTo(ex + Math.cos(a - 2.4) * 18, ey + Math.sin(a - 2.4) * 18)
+      ctx.fill()
+    }
   }
   ctx.globalAlpha = 1
 }
@@ -4489,29 +4764,35 @@ function fitSize(str, maxW, size, weight = 700) {
   }
   return size
 }
+const fitsAt24 = (str, maxW) => {
+  ctx.font = `700 24px ${FONT}`
+  return ctx.measureText(str).width <= maxW
+}
 /** One draft card in rect r: a band with its kind and rarity, the icon, name, text, a red "But…" line, its family. */
 function drawCard(c, r, sel, appear) {
   const info = cardInfo(c)
   const { x, w, h } = r
   const y = r.y + (1 - appear) * 60
   ctx.globalAlpha = appear
-  const rc = RARITY[c.rarity].color
-  panel(x, y, w, h, sel ? '#ffffff' : rc, sel ? 'rgba(18,22,48,0.97)' : 'rgba(8,10,26,0.94)', sel ? 4 : 2)
-  // Band: what kind of card it is, and its rarity when there's room.
+  const rc = info.band ?? RARITY[c.rarity].color
+  const tint = info.band ? (sel ? 'rgba(48,14,24,0.97)' : 'rgba(30,8,16,0.94)') : sel ? 'rgba(18,22,48,0.97)' : 'rgba(8,10,26,0.94)'
+  panel(x, y, w, h, sel ? '#ffffff' : rc, tint, sel ? 4 : 2)
+  // Band: what kind of card it is, and its rarity (or how long a surge or pact lasts) when there's room.
   ctx.fillStyle = rc
   ctx.fillRect(x, y, w, 42)
   ctx.font = `700 24px ${FONT}`
-  const rn = RARITY[c.rarity].name
+  const rn = info.tag ?? RARITY[c.rarity].name
   const roomy = ctx.measureText(info.kind).width + ctx.measureText(rn).width + 44 <= w
   text(info.kind, roomy ? x + 16 : x + w / 2, y + 30, 24, '#05060f', roomy ? 'left' : 'center')
   if (roomy) text(rn, x + w - 16, y + 30, 24, '#05060f', 'right')
   // The text decides how much room the icon gets.
   const tw = w - 44
-  const desc = wrap(info.desc, tw, 24)
-  const con = info.con ? wrap(butLine(info.con), tw, 24) : []
+  const desc = info.desc ? wrap(info.desc, tw, 24) : []
+  const con = info.con ? wrap(butLine(info.con), tw, 24, 700) : info.bad ? wrap(info.bad, tw, 24, 700) : []
+  const then = info.then ? wrap(info.then, tw, 24, 700) : []
   const parts = info.parts ? wrap(info.parts, tw, 24, 700) : []
   // Up to 5 lines: a big icon. Up to 7: a small one. More (narrow Wide Draft cards): no icon.
-  const lines = parts.length + desc.length + con.length
+  const lines = parts.length + desc.length + con.length + then.length
   const fit = lines <= 5 ? 0 : lines <= 7 ? 1 : 2
   const iy = y + (fit ? 82 : 100)
   if (fit === 2) {
@@ -4539,6 +4820,17 @@ function drawCard(c, r, sel, appear) {
     text(l, x + w / 2, ty, 24, '#ff8a8a', 'center', 700)
     ty += 30
   }
+  if (then.length) ty += 4
+  for (const l of then) {
+    text(l, x + w / 2, ty, 24, '#ffc93c', 'center', 700)
+    ty += 30
+  }
+  if (info.footer) {
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'
+    ctx.fillRect(x + 2, y + h - 54, w - 4, 1)
+    const ft = fitsAt24(info.footer, w - 24) ? info.footer : (info.footerShort ?? info.footer)
+    text(ft, x + w / 2, y + h - 20, fitSize(ft, w - 24, 24), rc, 'center', 700)
+  }
   // Family: how many you hold, what this adds, and a star when it reaches the next tier.
   const f = cardFam(c)
   if (f) {
@@ -4548,7 +4840,10 @@ function drawCard(c, r, sel, appear) {
     const gain = famGain(c)
     const next = FAMILY_TIERS.find((t) => t > have)
     const star = gain && next && have + gain >= next
-    const label = `◆ ${FAMILIES[f].name} ${have}${gain ? ' → ' + (have + gain) : ''}${star ? ' ★' : ''}`
+    const tail = ` ${have}${gain ? ' → ' + (have + gain) : ''}${star ? ' ★' : ''}`
+    // Narrow cards (five in a row) use the family's short name, as the strip below does.
+    const long = `◆ ${FAMILIES[f].name}${tail}`
+    const label = fitsAt24(long, w - 24) ? long : `◆ ${FAMILIES[f].name.slice(0, 3)}${tail}`
     text(label, x + w / 2, y + h - 20, fitSize(label, w - 24, 24), FAMILIES[f].color, 'center', 700)
   }
   ctx.globalAlpha = 1
@@ -4901,7 +5196,7 @@ function drawHowTo() {
     text(k, x + 24, y + 34, 26, '#d8ff3a', 'left')
     text(v, x + 696, y + 34, 26, '#ffffff', 'right', 600)
   })
-  const tips = 'Every 25 geoms raises your multiplier (up to x10), but it slips if you stop collecting. Every card belongs to a synergy family: collect 2, 4 and 6 of one family for big bonuses. Elites drop a core worth a bonus draft.'
+  const tips = 'Every 25 geoms raises your multiplier (up to x10), but it slips if you stop collecting. Every card belongs to a synergy family: collect 2, 4 and 6 of one family for big bonuses. Elites drop a core worth a bonus draft, and in Endless so does holding a beacon.'
   wrap(tips, 900, 24).forEach((l, i) => text(l, W / 2, 596 + i * 32, 24, '#c8d0e8', 'center', 600))
   if (input.mode === 'touch') text('Tap anywhere to go back', W / 2, H - 40, 24, '#eef0f5', 'center', 600)
   else drawPrompts(ctx, input, [['b', 'Back']], { y: H - 48, size: 22 * cfg.textScale, font: `600 ${Math.round(22 * cfg.textScale)}px ${FONT}` })
@@ -5012,6 +5307,8 @@ window.__game = {
   upgradeButton: UPGRADE_BTN,
   draftPauseButton: DRAFT_PAUSE_BTN,
   draftButtons: DRAFT_BTN,
+  // Card i of n in the draft (menu-box coordinates), raised when it's the selected one.
+  draftCardRect,
   // Where the touch sticks rest, and the sticks under a thumb right now ({ x, y, side }).
   stickHome: STICK_HOME,
   get sticks() {
@@ -5050,6 +5347,8 @@ if (location.search.includes('debug')) {
     startWave,
     buildPool,
     applyCard,
+    dealCards,
+    spawnBeacon,
     spawnElite,
     spawnEnemy,
     damage,

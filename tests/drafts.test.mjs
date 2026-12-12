@@ -215,3 +215,144 @@ test('the draft SKIP button answers a tap on a tablet', async () => {
   assert.deepEqual(errors, [])
   await context.close()
 })
+
+test('an Endless draft offers the Surge card, which banks a rare-or-better draft of four once the surge is survived', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { endless: true })
+  await page.evaluate(() => {
+    window.__game.TUNING.surge.time = 1
+    window.__game.TUNING.pact.chance = 0
+    window.__ns.G.drafted = 1 // no Supply Drop after this one
+    window.__ns.openDraft()
+  })
+  const cards = (await draft(page)).cards
+  assert.equal(cards.at(-1).kind, 'surge')
+  await page.evaluate(() => (window.__ns.G.draft.sel = window.__ns.G.draft.cards.length - 1))
+  await pastLock(page)
+  await page.keyboard.press('Shift') // Banish can't remove it
+  assert.equal((await draft(page)).cards.at(-1).kind, 'surge')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.__ns.screen === 'playing')
+  assert.ok(await page.evaluate(() => window.__ns.G.surge > 0 && window.__ns.G.enemies.some((e) => e.elite)), 'the surge brings an elite')
+  await page.waitForFunction(() => window.__ns.G.pending === 1, null, { timeout: 4000 })
+  await page.keyboard.press('KeyF') // open the banked upgrade
+  await page.waitForTimeout(100)
+  const d = await draft(page)
+  assert.equal(d.kind, 'surge')
+  assert.equal(d.cards.length, 4)
+  assert.ok(d.cards.every((c) => c.rarity >= 1 && c.kind !== 'surge'), JSON.stringify(d.cards))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('a campaign draft never offers the Surge card', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await page.evaluate(() => window.__ns.queueDrafts())
+  assert.ok((await draft(page)).cards.every((c) => c.kind !== 'surge'))
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('holding a beacon charges it and banks a bonus draft, and leaving it drains the charge', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { endless: true })
+  await page.evaluate(() => {
+    const ns = window.__ns
+    window.__game.TUNING.beacon.fill = 1.5
+    ns.spawnBeacon()
+    ns.G.beacon.charge = 0.5 // half charged, with the ship far away
+  })
+  await page.waitForTimeout(400)
+  const drained = await page.evaluate(() => window.__ns.G.beacon.charge)
+  assert.ok(drained < 0.5, `drains outside the ring: ${drained}`)
+  await page.evaluate(() => {
+    const { G } = window.__ns
+    G.P.x = G.beacon.x
+    G.P.y = G.beacon.y
+  })
+  await page.waitForFunction(() => window.__ns.G.beacon === null, null, { timeout: 4000 })
+  assert.deepEqual(await page.evaluate(() => [window.__ns.G.pending, window.__ns.G.bonus]), [1, ['beacon']])
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('a normal draft can offer a pact in place of its last card', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await page.evaluate(() => (window.__game.TUNING.pact.chance = 1))
+  await page.evaluate(() => window.__ns.queueDrafts())
+  const cards = (await draft(page)).cards
+  assert.equal(cards.length, 3)
+  assert.equal(cards.at(-1).kind, 'pact')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+/** Start pact `id` and let it run out after `secs` of play. */
+async function runPact(page, id, secs = 0.3) {
+  await page.evaluate(
+    ({ id, secs }) => {
+      window.__ns.applyCard({ kind: 'pact', id })
+      window.__ns.G.pact.t = secs
+    },
+    { id, secs }
+  )
+}
+
+test('Overheat Pact raises the weapon two levels once it runs out', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  await runPact(page, 'overheat', 0.5)
+  assert.equal(await page.evaluate(() => window.__ns.G.P.weapons[0].lvl), 1)
+  await page.waitForFunction(() => window.__ns.G.pact === null, null, { timeout: 3000 })
+  assert.equal(await page.evaluate(() => window.__ns.G.P.weapons[0].lvl), 3)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('Brittle Pact drops max HP to 1, then gives it back with one more and a full heal', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  const maxHp = await page.evaluate(() => window.__ns.G.P.maxHp)
+  await runPact(page, 'brittle')
+  assert.deepEqual(await page.evaluate(() => [window.__ns.G.P.maxHp, window.__ns.G.P.hp]), [1, 1])
+  await page.waitForFunction(() => window.__ns.G.pact === null, null, { timeout: 3000 })
+  assert.deepEqual(await page.evaluate(() => [window.__ns.G.P.maxHp, window.__ns.G.P.hp]), [maxHp + 1, maxHp + 1])
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('Blackout Pact blocks bombs while it runs', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  await runPact(page, 'blackout', 30)
+  const bombs = await page.evaluate(() => window.__ns.G.P.bombs)
+  await page.keyboard.press('KeyC') // bomb
+  await page.waitForTimeout(100)
+  assert.equal(await page.evaluate(() => window.__ns.G.P.bombs), bombs)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('Swarm Pact pays a bonus draft after the campaign wave', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page, { wave: 3 })
+  await runPact(page, 'swarm')
+  await page.waitForFunction(() => window.__ns.G.pact === null, null, { timeout: 3000 })
+  await page.evaluate(() => window.__ns.queueDrafts())
+  assert.deepEqual(await page.evaluate(() => window.__ns.G.draftQueue), ['pact'])
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('a pact pays nothing if the ship dies before it runs out', async () => {
+  const { context, page, errors } = await open()
+  await startRun(page)
+  await runPact(page, 'overheat', 0.3)
+  await page.evaluate(() => (window.__ns.G.P.alive = false))
+  await page.waitForTimeout(600)
+  assert.equal(await page.evaluate(() => window.__ns.G.P.weapons[0].lvl), 1)
+  assert.deepEqual(errors, [])
+  await context.close()
+})

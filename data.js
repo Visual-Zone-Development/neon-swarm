@@ -137,6 +137,16 @@ for (const f of FUSIONS) Object.assign(f, { rarity: 2, fusion: true })
 /** Every take-once card: the mods and the fusions. */
 export const ALL_MODS = [...MODS, ...FUSIONS]
 
+// Pacts: a downside for a few seconds, then a payoff. One can come up in a normal draft; one runs at a time.
+// `needs`: 'gun' (a ship with a gun), 'bombs'; `hud`: the label under the ship while it runs.
+export const PACTS = [
+  { id: 'overheat', name: 'Overheat Pact', needs: 'gun', t: 40, curse: 'For 40 s: your gun fires 30% slower.', reward: 'Then: your weapon +2 levels.', hud: '-30% FIRE' },
+  { id: 'blackout', name: 'Blackout Pact', needs: 'bombs', t: 40, curse: 'For 40 s: no bombs.', reward: 'Then: +1 bomb slot, and every slot full.', hud: 'NO BOMBS' },
+  { id: 'brittle', name: 'Brittle Pact', t: 30, curse: 'For 30 s: you have 1 max HP.', reward: 'Then: +1 max HP and a full heal.', hud: '1 HP' },
+  { id: 'swarm', name: 'Swarm Pact', t: 40, curse: 'For 40 s: the swarm is 30% bigger.', reward: 'Then: a rare-or-better draft.', hud: '+30% SWARM' },
+  { id: 'drought', name: 'Drought Pact', t: 30, curse: "For 30 s: geoms don't raise your multiplier.", reward: 'Then: your multiplier jumps to its cap.', hud: 'NO MULTIPLIER' }
+]
+
 // Synergy families. Every card belongs to one. Owning 2 / 4 / 6 cards of a family unlocks its bonuses.
 // Weapons and passives count double once they reach max level; stat cards count every time you take one.
 export const FAMILIES = {

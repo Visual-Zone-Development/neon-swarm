@@ -3,7 +3,7 @@
   "id": "neon-swarm",
   "name": "Neon Swarm",
   "description": "A twin-stick neon roguelite in the style of Geometry Wars. Pick one of seven very different ships, draft upgrades and mods that combine into powerful synergies, and blast through three sectors and their bosses, or survive Endless in one huge arena. Relaxed difficulty and auto-fire make it easy to pick up.",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "entry": {
     "web": "index.html"
   },
@@ -32,6 +32,7 @@
     "1.19.0": "A Graphics setting in Settings: Low, where a TV starts, draws fewer sparks, a lighter grid and simpler glow at a steady 30 frames a second, so a TV has less to draw in big late waves.",
     "1.19.1": "New library art: the swarm pulled into a gravity well, drawn with the game's own shapes and sized for every screen.",
     "1.19.2": "The Phantom's Pulse Laser hums softly instead of buzzing: about a third as loud, so it no longer drowns out everything else.",
-    "1.20.0": "A sharper upgrade screen with an icon on every card, 12 new mods and 5 fusions for pairs of mods you own. Between waves, pick a hot wave for a rare draft; elites drop a core worth a bonus draft; skipping a draft now pays a reroll and points. Pause and results show your whole build."
+    "1.20.0": "A sharper upgrade screen with an icon on every card, 12 new mods and 5 fusions for pairs of mods you own. Between waves, pick a hot wave for a rare draft; elites drop a core worth a bonus draft; skipping a draft now pays a reroll and points. Pause and results show your whole build.",
+    "1.21.0": "New risks for bigger rewards. In Endless, the Surge card trades an upgrade now for a better draft after 45 tough seconds, and beacons appear in the arena: hold the ring while the swarm closes in for a bonus draft. In both modes, pact cards cost you something for a few seconds, then pay off big."
   }
 }
