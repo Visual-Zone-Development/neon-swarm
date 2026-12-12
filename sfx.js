@@ -141,25 +141,38 @@ export const sfx = {
       const o = a.createOscillator()
       const o2 = a.createOscillator()
       const g = a.createGain()
-      o.type = 'sawtooth'
+      // A soft hum, not a buzz: it plays the whole time the beam is on, so it sits under the other
+      // sounds (its level is LASER_VOL). Triangle and sine instead of saw and square,
+      // a low cutoff, and a slow pulse so it doesn't drone.
+      o.type = 'triangle'
       o.frequency.value = 110
-      o2.type = 'square'
+      o2.type = 'sine'
       o2.frequency.value = 221
       const f = a.createBiquadFilter()
       f.type = 'lowpass'
-      f.frequency.value = 1400
+      f.frequency.value = 700
+      const lfo = a.createOscillator()
+      const depth = a.createGain()
+      const pulse = a.createGain()
+      lfo.frequency.value = 7
+      depth.gain.value = 0.35
+      pulse.gain.value = 0.65
+      lfo.connect(depth).connect(pulse.gain)
       g.gain.value = 0
       o.connect(f)
       o2.connect(f)
-      f.connect(g).connect(sfxBus)
+      f.connect(pulse).connect(g).connect(sfxBus)
       o.start()
       o2.start()
+      lfo.start()
       laserNode = g
     }
-    laserNode.gain.setTargetAtTime(on ? 0.05 : 0, a.currentTime, 0.03)
+    laserNode.gain.setTargetAtTime(on ? LASER_VOL : 0, a.currentTime, 0.04)
   }
 }
 let laserNode = null
+// The Pulse Laser's hum level (was 0.05 with a saw and square, far louder than every short sound).
+const LASER_VOL = 0.012
 
 // ---------- music: A minor synthwave, four chords, three intensity layers ----------
 const CHORDS = [
