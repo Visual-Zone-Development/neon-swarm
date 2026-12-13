@@ -1,6 +1,6 @@
 # Neon Swarm
 
-A twin-stick neon roguelite in the style of Geometry Wars. Pick one of seven very different ships, draft upgrades and mods that combine into powerful synergies, and blast through three sectors and their bosses, or survive Endless in one huge arena. Relaxed difficulty and auto-fire make it easy to pick up.
+A twin-stick neon roguelite in the style of Geometry Wars. Pick one of three very different ships, draft upgrades and mods that combine into powerful synergies, and blast through three sectors and their bosses, or survive Endless in one huge arena. Relaxed difficulty and auto-fire make it easy to pick up.
 
 ## Play
 
@@ -11,7 +11,7 @@ Plays with a controller, keyboard, mouse or touch (tablets included), or with a 
 
 ## Test
 
-`node --test tests/*.test.mjs` runs the tests in Playwright's Chromium: `touch.test.mjs` (touch-only play on a tablet), `screens.test.mjs` (every screen shape) and `phone.test.mjs` (a phone as the controller: the Phone controller entry in Settings and its screen, the full-controller layout with play and menu labels, moving, aiming and bombing, Y opening a banked upgrade, Start pausing, and opening a banked upgrade from the pause menu) (Playwright isn't a dependency of the game; it must be installed where Node can `require` it).
+`node --test tests/*.test.mjs` runs the tests in Playwright's Chromium: `drafts.test.mjs` (drafts, mods, fusions, beacons and pacts), `ships.test.mjs` (the three ships, an old save on a removed ship, no removed card offered), `touch.test.mjs` (touch-only play on a tablet), `screens.test.mjs` (every screen shape) and `phone.test.mjs` (a phone as the controller: the Phone controller entry in Settings and its screen, the full-controller layout with play and menu labels, moving, aiming and bombing, Y opening a banked upgrade, Start pausing, and opening a banked upgrade from the pause menu) (Playwright isn't a dependency of the game; it must be installed where Node can `require` it).
 
 ## Rights
 

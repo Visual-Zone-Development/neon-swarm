@@ -275,17 +275,6 @@ export const SHAPES = {
 // Each ship has its own silhouette, so they read apart at a glance.
 const SHIP_DRAW = {
   interceptor: shipDraw,
-  hunter(g, r) {
-    g.beginPath()
-    g.moveTo(r, 0)
-    g.lineTo(-r * 0.2, -r * 0.3)
-    g.lineTo(-r * 0.8, -r * 0.85)
-    g.lineTo(-r * 0.55, 0)
-    g.lineTo(-r * 0.8, r * 0.85)
-    g.lineTo(-r * 0.2, r * 0.3)
-    g.closePath()
-    g.stroke()
-  },
   bombard(g, r) {
     g.beginPath()
     g.moveTo(r * 0.55, -r * 0.3)
@@ -301,30 +290,6 @@ const SHIP_DRAW = {
     g.lineTo(-r * 1.0, -r * 0.9)
     g.moveTo(-r * 0.6, r * 0.5)
     g.lineTo(-r * 1.0, r * 0.9)
-    g.stroke()
-  },
-  phantom(g, r) {
-    g.beginPath()
-    g.moveTo(r * 1.15, 0)
-    g.lineTo(-r * 0.85, -r * 0.5)
-    g.lineTo(-r * 0.4, 0)
-    g.lineTo(-r * 0.85, r * 0.5)
-    g.closePath()
-    g.stroke()
-  },
-  carrier(g, r) {
-    poly(g, 6, r * 0.8)
-    g.stroke()
-    g.beginPath()
-    g.moveTo(r * 0.8, 0)
-    g.lineTo(r * 0.2, 0)
-    g.stroke()
-  },
-  reaper(g, r) {
-    g.beginPath()
-    g.arc(-r * 0.2, 0, r, -1.3, 1.3)
-    g.arc(-r * 0.75, 0, r * 0.8, 1.0, -1.0, true)
-    g.closePath()
     g.stroke()
   },
   warden(g, r) {

@@ -38,7 +38,6 @@ const TUNING = {
     gravity: { r: 150, pull: 22 }, // each hit pulls enemies within r this many px toward it
     sparks: { dmg: 1.4, range: 420, perSec: 24 },
     echo: { delay: 0.7, dmg: 0.4 },
-    chaos: { waves: 2 },
     meltdown: { shards: 6, splash: 60 },
     comet: { speedFrac: 0.8, dmg: 30 }, // ramming at this fraction of top speed deals dmg; a kill means no harm
     horizon: { life: 10, range: 480, eatsPerBomb: 25 },
@@ -47,29 +46,20 @@ const TUNING = {
   },
   // Between campaign waves: take the next one normal, or hot (an extra elite and a bigger swarm) for a
   // rare-or-better draft and a reroll after it. Skipping a draft pays a reroll and score.
-  route: { density: 1.3, firstWave: 2, skipScore: 500 }, // density also sets Chaos Pact's waves
+  route: { density: 1.3, firstWave: 2, skipScore: 500 },
   // Elites drop a core; collecting it earns a bonus rare-or-better draft after the wave (Endless: a banked upgrade).
   core: { delay: 0.6, speed: 320 },
-  // Endless risks. Surge: a card in Endless drafts that takes nothing now; `time` seconds of a bigger swarm
-  // and an elite, then a banked draft of four, rare or better.
-  surge: { time: 45, density: 1.3 },
   // Beacons (Endless): one appears `first` s in, then every `every` s, far from the ship. Standing inside its
   // ring (r) charges it in `fill` s while the swarm grows (density); outside it drains in `drain` s. It leaves
   // after `life` s spent outside it. Full: a banked rare-or-better draft.
   beacon: { first: 70, every: 80, life: 40, r: 150, fill: 6, drain: 10, density: 1.5, minDist: 450, maxDist: 800 },
   // Pacts (both modes): the chance that a normal draft offers one, in place of its last card.
-  pact: { chance: 0.3, overheatRate: 0.7, swarm: 1.3 },
+  pact: { chance: 0.3, overheatRate: 0.7 },
   // Ship abilities (LT). cd = cooldown in seconds, t = how long it lasts.
   ability: {
     // Barrage (Interceptor): fire-rate burst with piercing bolts; each kill adds killAdd seconds, up to maxAdd.
     barrage: { cd: 9, t: 3, rate: 3, pierce: 1, killAdd: 0.1, maxAdd: 2 },
-    // Reap ends in a shockwave (shove r, bullet clear r * 1.15) and grace seconds of invulnerability.
-    // A Reap that kills nothing refunds missRefund of its cooldown.
-    reap: { cd: 1.8, t: 0.2, speed: 1700, dmg: 16, refund: 0.6, shove: 150, grace: 0.5, missRefund: 0.5 },
-    phase: { cd: 6, t: 1.4, dmg: 10, geomCut: 0.15 },
-    frenzy: { cd: 10, t: 3.5, rate: 3, dmg: 1.5 },
     turret: { cd: 4, max: 3, life: 25, range: 420, rate: 0.28, dmg: 3.2 },
-    salvo: { cd: 6, n: 16, dmg: 3 },
     detonate: { cd: 0.35 }
   },
   // Nova Mortar (Bombard), per weapon level 1..5. Every enemy in the blast takes dmg (a direct hit adds direct).
@@ -88,7 +78,7 @@ const TUNING = {
     maxBlasts: 160
   },
   // Shield regeneration (seconds). The fastest source you have applies; shields cap at 3.
-  shieldRegen: { aegis: 45, fortress2: 45, fortress3: 25 },
+  shieldRegen: { fortress2: 45, fortress3: 25 },
   geomShieldEvery: 400, // Geom Shield: geoms per shield, and only when you have none
   // Black holes (Geometry Wars 2 style): dormant until shot, then they pull everything in. Swallow too much
   // and they go critical and burst into a swarm; destroy one first for a big explosion.
@@ -640,13 +630,11 @@ const hpMul = () => G.diff.enemyHp
 const has = (id) => G.P.mods.has(id)
 /** Last Stand is on: the mod, and down to the last HP. */
 const lastStand = () => has('laststand') && G.P.hp === 1
-/** How much bigger the swarm is than the difficulty makes it: Hunted, a hot wave and Chaos Pact. */
+/** How much bigger the swarm is than the difficulty makes it: Hunted, a hot wave and standing in a beacon. */
 const densityMul = () =>
   (has('hunted') ? TUNING.mods.hunted.size : 1) *
   (G.hot ? TUNING.route.density : 1) *
-  (G.surge > 0 ? TUNING.surge.density : 1) *
-  (G.beacon?.inside ? TUNING.beacon.density : 1) *
-  (pactOn('swarm') ? TUNING.pact.swarm : 1)
+  (G.beacon?.inside ? TUNING.beacon.density : 1)
 /** Whether pact `id` is running. */
 const pactOn = (id) => G.pact?.id === id
 /** Hunted pays 50% more score. */
@@ -675,13 +663,11 @@ function newRun(shipIdx, endless = false) {
     shield: ship.shield || 0,
     inv: 1,
     alive: true,
-    weapons: ship.noGun ? [] : [{ id: ship.weapon, lvl: 1, cd: 0 }],
+    weapons: [{ id: ship.weapon, lvl: 1, cd: 0 }],
     cur: 0,
     passives: ship.passive ? [{ id: ship.passive[0], lvl: ship.passive[1], cd: 0 }] : [],
     stats: { dmg: ship.dmg, rate: 1, bspeed: 1, range: 1, pierce: 0, speed: ship.speed, magnet: TUNING.player.magnet, crit: 0, swarm: 1 },
     abil: { cd: 0, t: 0, dir: 0, hits: null, kills: 0, add: 0 },
-    extraDrones: ship.extraDrones || 0,
-    edge: 0,
     turretBonus: 0,
     statPicks: [],
     shieldT: 0,
@@ -743,14 +729,12 @@ function newRun(shipIdx, endless = false) {
     rerolls: 1,
     banishes: 1,
     banished: new Set(),
-    draftQueue: [], // drafts still to show after a wave: 'normal', 'supply', 'bounty', 'legend'
-    hot: false, // this wave is hot (route choice or Chaos Pact): an extra elite and a bigger swarm
+    draftQueue: [], // drafts still to show after a wave: 'normal', 'supply', 'bounty', 'hot', 'pact', 'beacon'
+    hot: false, // this wave is hot (route choice): an extra elite and a bigger swarm
     hotNext: false,
-    chaos: 0, // Chaos Pact: cursed waves still to survive
     bounty: 0, // elite cores collected this wave (campaign): each is a bonus draft after it
     bountyBank: 0, // Endless: banked upgrades that open as a bounty draft
-    bonus: [], // bonus drafts earned (surge, beacon, pact): after the wave, or banked upgrades in Endless
-    surge: 0, // Endless: seconds of Surge left
+    bonus: [], // bonus drafts earned (beacon, pact): after the wave, or banked upgrades in Endless
     beacon: null, // Endless: { x, y, life, charge, inside }
     beaconT: TUNING.beacon.first,
     pact: null, // { id, t, T, hp }
@@ -762,7 +746,6 @@ function newRun(shipIdx, endless = false) {
     bossesKilled: 0,
     deadT: 0,
     newFlags: [],
-    laserOn: false,
     beam: null,
     vacuum: false,
     draft: null,
@@ -970,7 +953,7 @@ function cardFam(c) {
   if (c.kind === 'weapon' || c.kind === 'wlevel') return WEAPONS[c.id].fam
   if (c.kind === 'passive' || c.kind === 'plevel') return PASSIVES[c.id].fam
   if (c.kind === 'stat') return statDef(c.id).fam
-  if (c.kind === 'surge' || c.kind === 'pact') return null
+  if (c.kind === 'pact') return null
   return modDef(c.id)?.fam
 }
 /** How many cards of each family the build holds. Maxed weapons and passives count double. */
@@ -1015,13 +998,12 @@ function recomputeSyn(announce = true) {
 // Shared multipliers that synergies and mods feed into.
 const swarmMul = () => G.P.stats.swarm * (syn('swarm') >= 3 ? 2.5 : syn('swarm') >= 2 ? 1.6 : 1)
 const swarmRate = () => (G.P.mods.has('uplink') ? 1.4 : 1) * (syn('swarm') >= 3 ? 1.5 : 1)
-const swarmExtra = () => (syn('swarm') >= 1 ? 1 : 0) + (G.P.mods.has('hive') ? 1 : 0)
+const swarmExtra = () => (syn('swarm') >= 1 ? 1 : 0)
 const blastMul = () => (syn('volatile') >= 1 ? 1.4 : 1)
 function abilityCdMul() {
   let m = 1
   if (syn('velocity') >= 1) m *= 0.8
   if (syn('velocity') >= 3) m *= 0.625
-  if (G.P.mods.has('slipstream')) m *= 0.7
   return m
 }
 
@@ -1100,7 +1082,7 @@ function planWave() {
     const kinds = Object.keys(ELITES).filter((k) => ELITES[k].from <= gw)
     if (kinds.length) groups.splice(Math.floor(groups.length / 2), 0, { elite: pick(kinds) })
   }
-  // A hot wave (picked between waves, or a Chaos Pact wave) brings one more elite, early on.
+  // A hot wave (picked between waves) brings one more elite, early on.
   if (G.hot) {
     let kinds = Object.keys(ELITES).filter((k) => ELITES[k].from <= gw)
     if (!kinds.length) kinds = [Object.keys(ELITES).sort((a, b) => ELITES[a].from - ELITES[b].from)[0]]
@@ -1155,8 +1137,8 @@ function spawnGroup(g) {
 
 function startWave(n) {
   G.wave = n
-  // Hot: chosen between waves, or one of Chaos Pact's cursed waves. Never a boss wave.
-  G.hot = n !== 10 && (G.hotNext || G.chaos > 0)
+  // Hot: chosen between waves. Never a boss wave.
+  G.hot = n !== 10 && G.hotNext
   G.hotNext = false
   G.waveState = 'fight'
   G.power = buildPower()
@@ -1168,7 +1150,7 @@ function startWave(n) {
   G.banner = boss
     ? { text: 'WARNING', sub: BOSS_NAMES[G.sector - 1] + ' APPROACHES', t: 2.6, color: '#ff4040' }
     : G.hot
-      ? { text: `HOT WAVE ${n}`, sub: G.chaos > 0 ? `CHAOS PACT  ·  ${G.chaos} TO GO` : 'AN EXTRA ELITE  ·  A BIGGER SWARM', t: 2.2, color: '#ff7a2f' }
+      ? { text: `HOT WAVE ${n}`, sub: 'AN EXTRA ELITE  ·  A BIGGER SWARM', t: 2.2, color: '#ff7a2f' }
       : { text: `WAVE ${n}`, sub: (n === 1 ? `SECTOR ${G.sector}  ·  ${sector().name}` : `SECTOR ${G.sector}`), t: 2, color: sector().accent }
   music.setIntensity(boss ? 2 : 1)
   if (boss) {
@@ -2024,10 +2006,8 @@ function dmgMul() {
   return (
     P.stats.dmg *
     (P.mods.has('glass') ? 2 : 1) *
-    (P.mods.has('momentum') && P.moving ? 1.4 : 1) *
     (syn('velocity') >= 2 && P.moving ? 1.3 : 1) *
     (syn('harvest') >= 3 ? 1 + G.mult * 0.05 : 1) *
-    (P.mods.has('overdrive') ? 1.25 : 1) *
     (P.mods.has('steady') && !P.moving ? TUNING.mods.steady.dmg : 1) *
     (lastStand() ? TUNING.mods.lastStand.dmg : 1)
   )
@@ -2035,7 +2015,7 @@ function dmgMul() {
 const barraging = () => G.P.ship.ability === 'barrage' && G.P.abil.t > 0
 function fireRate() {
   const P = G.P
-  return P.stats.rate * (barraging() ? TUNING.ability.barrage.rate : 1) * (P.mods.has('overclock') ? 1 + Math.min(G.mult, 10) / 10 : 1) * (syn('velocity') >= 2 && P.moving ? 1.2 : 1) * (P.mods.has('overdrive') ? 1.4 : 1) * (P.mods.has('steady') && P.moving ? TUNING.mods.steady.movingRate : 1) * (lastStand() ? TUNING.mods.lastStand.rate : 1) * (pactOn('overheat') ? TUNING.pact.overheatRate : 1)
+  return P.stats.rate * (barraging() ? TUNING.ability.barrage.rate : 1) * (P.mods.has('overclock') ? 1 + Math.min(G.mult, 10) / 10 : 1) * (syn('velocity') >= 2 && P.moving ? 1.2 : 1) * (P.mods.has('steady') && P.moving ? TUNING.mods.steady.movingRate : 1) * (lastStand() ? TUNING.mods.lastStand.rate : 1) * (pactOn('overheat') ? TUNING.pact.overheatRate : 1)
 }
 
 function damage(e, amt, canCrit = true) {
@@ -2073,7 +2053,7 @@ function kill(e, opt = {}) {
   const ng = has('hunted') ? Math.floor(e.geoms * TUNING.mods.hunted.geoms + Math.random()) : e.geoms
   for (let i = 0; i < ng; i++) {
     if (G.geoms.length > 350) {
-      G.bank += P.mods.has('greed') ? 2 : 1
+      G.bank++
       continue
     }
     const a = rand(TAU)
@@ -2166,10 +2146,9 @@ function shoot(x, y, a, speed, dmg, o = {}) {
     r: o.r || 5,
     life: (o.life || 0.9) * P.stats.range,
     pierce: (o.pierce || 0) + P.stats.pierce + (syn('kinetic') >= 1 ? 1 : 0) + (G.gunShot && barraging() ? TUNING.ability.barrage.pierce : 0) + (G.gunShot && P.mods.has('steady') && !P.moving ? 99 : 0),
-    bounces: (o.bounces || 0) + (P.mods.has('bouncy') ? 1 : 0) + (syn('kinetic') >= 2 ? 1 : 0),
+    bounces: (o.bounces || 0) + (syn('kinetic') >= 2 ? 1 : 0),
     kin3: syn('kinetic') >= 3,
     color: o.color || '#ffe866',
-    homing: o.homing || 0,
     shell: o.shell || null,
     splash: (o.splash || 0) * blastMul(),
     hits: o.hits || null,
@@ -2226,15 +2205,6 @@ const WFIRE = {
     sfx.shoot()
     return [0.09, 0.09, 0.09, 0.075, 0.075][l]
   },
-  homing(w, a, x, y) {
-    const l = w.lvl - 1
-    const n = [3, 3, 4, 4, 5][l]
-    const dm = [2.4, 3, 3, 3.4, 3.8][l]
-    for (let i = 0; i < n; i++) shoot(x, y, a + (i - (n - 1) / 2) * 0.5, 600, dm, { homing: 1, life: 2.2, color: '#7dff7a', r: 6, splash: 45 })
-    sfx.missile()
-    return [0.36, 0.36, 0.34, 0.3, 0.28][l]
-  },
-
   mortar(w, a, x, y) {
     const l = w.lvl - 1
     const M = TUNING.mortar
@@ -2244,32 +2214,6 @@ const WFIRE = {
     shake(3)
     return M.rate[l]
   }
-}
-
-function fireLaser(w, a, x, y, dt) {
-  const l = w.lvl - 1
-  const dps = [15, 19, 19, 25, 32][l] * fireRate() * (G.P.ship.gunDmg ?? 1)
-  const width = [12, 12, 18, 18, 26][l]
-  const cx = Math.cos(a)
-  const cy = Math.sin(a)
-  let len = 2000
-  if (cx > 0.001) len = Math.min(len, (R - x) / cx)
-  if (cx < -0.001) len = Math.min(len, (L - x) / cx)
-  if (cy > 0.001) len = Math.min(len, (B - y) / cy)
-  if (cy < -0.001) len = Math.min(len, (T - y) / cy)
-  const x1 = x + cx * len
-  const y1 = y + cy * len
-  G.beam = { x0: x, y0: y, x1, y1, width, t: G.time }
-  for (const e of G.enemies) {
-    if (e.dead || e.spawnT > 0) continue
-    const rr = e.r + width / 2
-    if (segDist2(e.x, e.y, x, y, x1, y1) > rr * rr) continue
-    if (e.invuln) continue
-    damage(e, dps * dt)
-    if (Math.random() < 0.3) spray(e.x, e.y, a + Math.PI, 0.8, '#ff4fd8', 1, 300, 0.3)
-  }
-  if (Math.random() < 0.5) spray(x1, y1, a + Math.PI, 1.2, '#ff4fd8', 2, 300, 0.3)
-  grid.force(x1, y1, 1.2, 60)
 }
 
 function bomb() {
@@ -2330,11 +2274,9 @@ function decayMult(dt) {
   }
 }
 
-/** Reap and Phase make you untouchable while they last. */
-const untouchable = (P) => P.abil.t > 0 && (P.ship.ability === 'reap' || P.ship.ability === 'phase')
 function hurtPlayer() {
   const P = G.P
-  if (P.inv > 0 || !P.alive || untouchable(P)) return
+  if (P.inv > 0 || !P.alive) return
   if (P.shield > 0) {
     P.shield--
     if (syn('fortress') >= 1) for (let i = 0; i < 24; i++) shoot(P.x, P.y, (i / 24) * TAU, 760, 2.5, { life: 0.8, color: '#8fb3ff', noSplit: true })
@@ -2372,8 +2314,6 @@ function hurtPlayer() {
     burst(P.x, P.y, '#ffffff', 100, 500, 1.2)
     ring(P.x, P.y, 600, P.ship.glow, 1.2, 8)
     grid.force(P.x, P.y, 60, 700)
-    sfx.laser(false)
-    G.laserOn = false
   }
 }
 
@@ -2405,52 +2345,7 @@ function updateAbility(dt, aiming) {
   if (A.cd > 0) A.cd -= dt
   if (A.t > 0) A.t -= dt
   const ready = A.cd <= 0 && A.t <= 0
-  if (id === 'reap') {
-    if (press && ready) {
-      A.dir = aiming ? P.aim : P.moving ? Math.atan2(P.vy, P.vx) : P.aim
-      A.t = C.t
-      A.cd = C.cd * abilityCdMul()
-      A.hits = new Set()
-      A.kills = 0
-      A.reaping = true
-      P.vx = Math.cos(A.dir) * C.speed
-      P.vy = Math.sin(A.dir) * C.speed
-      sfx.missile()
-      rumble(0.4, 0.2, 120)
-      grid.force(P.x, P.y, 10, 140)
-    }
-    if (A.t > 0) {
-      spray(P.x, P.y, A.dir + Math.PI, 0.3, P.ship.glow, 3, 300, 0.3)
-      const dmg = C.dmg * swarmMul() * (1 + P.edge * 0.25)
-      forNear(P.x, P.y, P.r + 24, (e) => {
-        if (A.hits.has(e) || e.spawnT > 0 || e.invuln) return false
-        if ((e.x - P.x) ** 2 + (e.y - P.y) ** 2 > (e.r + P.r + 18) ** 2) return false
-        A.hits.add(e)
-        damage(e, dmg)
-        spray(e.x, e.y, A.dir, 0.8, '#ffffff', 5, 400, 0.3)
-        // Reaper rule: every kill during a Reap pays back part of the cooldown.
-        if (e.dead) {
-          A.kills++
-          A.cd = Math.max(0, A.cd - C.refund)
-        }
-        return false
-      })
-    } else if (A.reaping) {
-      // The Reap ends in a shockwave that shoves the swarm back and clears bullets, plus a short grace window,
-      // so a miss doesn't leave you parked inside the swarm.
-      A.reaping = false
-      P.vx *= 0.3
-      P.vy *= 0.3
-      blast(P.x, P.y, C.shove, false)
-      ring(P.x, P.y, C.shove, P.ship.glow, 0.3, 5)
-      grid.force(P.x, P.y, 14, C.shove * 1.4)
-      P.inv = Math.max(P.inv, C.grace)
-      if (A.kills === 0) {
-        A.cd *= 1 - C.missRefund
-        sfx.deflect()
-      }
-    }
-  } else if (id === 'detonate') {
+  if (id === 'detonate') {
     // Bombard: blow every shell in flight where it is.
     if (press && ready) {
       const shells = G.bullets.filter((b) => b.shell && !b.dead)
@@ -2462,16 +2357,11 @@ function updateAbility(dt, aiming) {
     } else if (press) sfx.deny()
   } else if (press && ready) {
     A.cd = C.cd * abilityCdMul()
-    if (id === 'phase' || id === 'frenzy' || id === 'barrage') {
+    if (id === 'barrage') {
       A.t = C.t
       A.add = 0
       sfx.shield()
       ring(P.x, P.y, 120, P.ship.glow, 0.4, 4)
-    } else if (id === 'salvo') {
-      // Hunter: a ring of homing missiles.
-      for (let i = 0; i < C.n; i++) shoot(P.x, P.y, (i / C.n) * TAU, 600, C.dmg, { homing: 1, life: 2.2, color: P.ship.glow, r: 6, splash: 45 })
-      sfx.missile()
-      ring(P.x, P.y, 90, P.ship.glow, 0.4, 4)
     } else if (id === 'turret') {
       const max = C.max + swarmExtra() + P.turretBonus
       while (G.turrets.length >= max) G.turrets.shift()
@@ -2555,12 +2445,9 @@ function updatePlayer(dt) {
   if (!P.alive) return
   const spd = topSpeed()
   const k = Math.min(1, dt * TUNING.player.accel)
-  const dashing = P.abil.t > 0 && P.ship.ability === 'reap'
   const ctl = readControls()
-  if (!dashing) {
-    P.vx += (ctl.mx * spd - P.vx) * k
-    P.vy += (ctl.my * spd - P.vy) * k
-  }
+  P.vx += (ctl.mx * spd - P.vx) * k
+  P.vy += (ctl.my * spd - P.vy) * k
   P.x = clamp(P.x + P.vx * dt, (BB.on ? BB.x0 : L) + P.r, (BB.on ? BB.x1 : R) - P.r)
   P.y = clamp(P.y + P.vy * dt, (BB.on ? BB.y0 : T) + P.r, (BB.on ? BB.y1 : B) - P.r)
   P.moving = Math.hypot(P.vx, P.vy) > 60
@@ -2578,7 +2465,7 @@ function updatePlayer(dt) {
       const t = assistTarget(P.x, P.y, P.aim)
       if (t) P.aim = Math.atan2(t.y - P.y, t.x - P.x)
     }
-  } else if (cfg.assist === 2 || P.ship.autoFire) {
+  } else if (cfg.assist === 2) {
     // Auto-fire: aim at the nearest enemy while the right stick is idle.
     const t = nearestEnemy(P.x, P.y, TUNING.assist.autoRange)
     if (t) {
@@ -2596,18 +2483,10 @@ function updatePlayer(dt) {
 
   // Weapons.
   for (const w of P.weapons) w.cd = Math.max(w.cd - dt, -0.05)
-  G.beam = null
-  let laser = false
   if (aiming && P.weapons.length) {
-    const list = P.weapons
     const mx = P.x + Math.cos(P.aim) * 16
     const my = P.y + Math.sin(P.aim) * 16
-    for (const w of list) {
-      if (w.id === 'laser') {
-        fireLaser(w, P.aim, mx, my, dt)
-        laser = true
-        continue
-      }
+    for (const w of P.weapons) {
       G.gunShot = true
       for (let guard = 0; w.cd <= 0 && guard < 3; guard++) {
         w.cd += WFIRE[w.id](w, P.aim, mx, my) / fireRate()
@@ -2626,10 +2505,6 @@ function updatePlayer(dt) {
       G.gunShot = false
     }
   } else for (const w of P.weapons) w.cd = Math.max(w.cd, 0)
-  if (laser !== G.laserOn) {
-    G.laserOn = laser
-    sfx.laser(laser)
-  }
   // Bomb on the triggers. Space (keyboard 'a') bombs too, but gamepad A doesn't, so a thumb slipping off the aim stick can't waste one.
   if (input.pressed('rt') || (input.pressed('a') && !input.usingGamepad) || pressedIn(BOMB_BTN)) bomb()
   updateAbility(dt, aiming)
@@ -2639,8 +2514,8 @@ function updatePlayer(dt) {
     const l = p.lvl - 1
     if (p.id === 'orbit') {
       const n = [2, 3, 4, 5, 6][l] + swarmExtra()
-      const rad = [70, 74, 78, 82, 88][l] + (P.ship.id === 'reaper' ? 16 : 0) + P.edge * 8
-      const dm = [2, 2.4, 2.8, 3.2, 3.8][l] * swarmMul() * (1 + P.edge * 0.25)
+      const rad = [70, 74, 78, 82, 88][l]
+      const dm = [2, 2.4, 2.8, 3.2, 3.8][l] * swarmMul()
       P.bladeAng += dt * 4
       p.pos = []
       for (let i = 0; i < n; i++) {
@@ -2659,33 +2534,18 @@ function updatePlayer(dt) {
         for (const b of G.ebullets) if ((b.x - bx) ** 2 + (b.y - by) ** 2 < 20 * 20) b.dead = true
       }
     } else if (p.id === 'drones') {
-      const n = [1, 2, 2, 3, 3][l] + P.extraDrones + swarmExtra()
-      const frenzy = P.ship.ability === 'frenzy' && P.abil.t > 0
-      const FZ = TUNING.ability.frenzy
-      const dm = [1.4, 1.4, 1.8, 1.8, 2.2][l] * swarmMul() * (frenzy ? FZ.dmg : 1)
-      const cd = [0.3, 0.3, 0.3, 0.28, 0.22][l] / swarmRate() / (frenzy ? FZ.rate : 1)
+      const n = [1, 2, 2, 3, 3][l] + swarmExtra()
+      const dm = [1.4, 1.4, 1.8, 1.8, 2.2][l] * swarmMul()
+      const cd = [0.3, 0.3, 0.3, 0.28, 0.22][l] / swarmRate()
       while (P.drones.length < n) P.drones.push({ x: P.x, y: P.y, cd: rand(0.3), a: 0 })
-      // Carrier: the right stick sends the swarm to a point ahead of the ship.
-      const command = P.ship.id === 'carrier' && aiming
-      const cpx = clamp(P.x + Math.cos(P.aim) * 240, L + 20, R - 20)
-      const cpy = clamp(P.y + Math.sin(P.aim) * 240, T + 20, B - 20)
-      P.command = command ? { x: cpx, y: cpy } : null
       P.drones.forEach((dr, i) => {
-        let tx
-        let ty
-        if (command) {
-          const a = (i / n) * TAU + G.time * 2
-          tx = cpx + Math.cos(a) * 38
-          ty = cpy + Math.sin(a) * 38
-        } else {
-          const off = P.angle + Math.PI + (i - (n - 1) / 2) * (n > 3 ? 0.7 : 1.1)
-          tx = P.x + Math.cos(off) * 46
-          ty = P.y + Math.sin(off) * 46
-        }
+        const off = P.angle + Math.PI + (i - (n - 1) / 2) * (n > 3 ? 0.7 : 1.1)
+        const tx = P.x + Math.cos(off) * 46
+        const ty = P.y + Math.sin(off) * 46
         dr.x += (tx - dr.x) * Math.min(1, dt * 8)
         dr.y += (ty - dr.y) * Math.min(1, dt * 8)
         dr.cd -= dt
-        const target = (command && nearestEnemy(cpx, cpy, 320)) || nearestEnemy(dr.x, dr.y, 520)
+        const target = nearestEnemy(dr.x, dr.y, 520)
         if (target) {
           dr.a = Math.atan2(target.y - dr.y, target.x - dr.x)
           if (dr.cd <= 0) {
@@ -2715,11 +2575,8 @@ function updatePlayer(dt) {
     }
     compact(P.trail)
   }
-  // Shield regeneration: Aegis Field and Fortress synergy (the fastest one applies).
-  const every = Math.min(
-    P.mods.has('aegis') ? TUNING.shieldRegen.aegis : Infinity,
-    syn('fortress') >= 3 ? TUNING.shieldRegen.fortress3 : syn('fortress') >= 2 ? TUNING.shieldRegen.fortress2 : Infinity
-  )
+  // Shield regeneration from the Fortress synergy.
+  const every = syn('fortress') >= 3 ? TUNING.shieldRegen.fortress3 : syn('fortress') >= 2 ? TUNING.shieldRegen.fortress2 : Infinity
   if (every < Infinity && P.shield < 3) {
     P.shieldT += dt
     if (P.shieldT >= every) {
@@ -2744,23 +2601,6 @@ function updateBullets(dt) {
   for (const b of G.bullets) {
     if (b.dead) continue
     b.life -= dt
-    if (b.homing) {
-      if (!b.target || b.target.dead) {
-        b.retarget -= dt
-        if (b.retarget <= 0) {
-          b.target = nearestEnemy(b.x, b.y, 650)
-          b.retarget = 0.15
-        }
-      }
-      if (b.target) {
-        const cur = Math.atan2(b.vy, b.vx)
-        const na = cur + clamp(angDiff(cur, Math.atan2(b.target.y - b.y, b.target.x - b.x)), -7 * dt, 7 * dt)
-        const sp = Math.hypot(b.vx, b.vy)
-        b.vx = Math.cos(na) * sp
-        b.vy = Math.sin(na) * sp
-      }
-      if (Math.random() < 0.4) spray(b.x, b.y, Math.atan2(-b.vy, -b.vx), 0.3, '#7dff7a', 1, 80, 0.25)
-    }
     b.x += b.vx * dt
     b.y += b.vy * dt
     if (b.life <= 0) {
@@ -2879,7 +2719,7 @@ function updateBullets(dt) {
     b.y += b.vy * dt
     b.life -= dt
     if (b.life <= 0 || b.x < L - 10 || b.x > R + 10 || b.y < T - 10 || b.y > B + 10) b.dead = true
-    else if (P.alive && !untouchable(P) && (b.x - P.x) ** 2 + (b.y - P.y) ** 2 < (b.r + P.r * 0.55) ** 2) {
+    else if (P.alive && (b.x - P.x) ** 2 + (b.y - P.y) ** 2 < (b.r + P.r * 0.55) ** 2) {
       b.dead = true
       hurtPlayer()
     } else if (grazing && !b.grazed && (b.x - P.x) ** 2 + (b.y - P.y) ** 2 < (GZ.r + P.r) ** 2) {
@@ -2925,19 +2765,7 @@ function deflectBullets() {
 function updateContacts() {
   const P = G.P
   if (!P.alive) return
-  if (P.ship.ability === 'phase' && P.abil.t > 0) {
-    // Phasing: burn whatever you fly through.
-    forNear(P.x, P.y, P.r + 10, (e) => {
-      if (e.spawnT > 0 || e.invuln || (e.phaseCd ?? 0) > G.time) return false
-      if ((e.x - P.x) ** 2 + (e.y - P.y) ** 2 > (e.r + P.r + 6) ** 2) return false
-      e.phaseCd = G.time + 0.25
-      damage(e, TUNING.ability.phase.dmg)
-      spray(e.x, e.y, rand(TAU), 1, P.ship.glow, 4, 260, 0.3)
-      return false
-    })
-    return
-  }
-  // Comet (Momentum + Afterimage): at full speed you ram through small enemies, unharmed.
+  // Comet (Afterimage + Graze Engine): at full speed you ram through small enemies, unharmed.
   const CM = TUNING.mods.comet
   P.comet = P.mods.has('comet') && Math.hypot(P.vx, P.vy) >= topSpeed() * CM.speedFrac
   if (P.comet)
@@ -2950,7 +2778,7 @@ function updateContacts() {
       shake(2)
       return false
     })
-  if (P.inv > 0 || untouchable(P)) return
+  if (P.inv > 0) return
   forNear(P.x, P.y, P.r, (e) => {
     if (e.spawnT > 0 || e.type === 'well' || e.dead) return false
     if ((e.x - P.x) ** 2 + (e.y - P.y) ** 2 < (e.r * 0.85 + P.r * 0.7) ** 2) {
@@ -2981,7 +2809,7 @@ function updateGeoms(dt) {
       const dx = P.x - g.x
       const dy = P.y - g.y
       const d = Math.hypot(dx, dy) || 1
-      const mag = P.stats.magnet + (P.mods.has('greed') ? 60 : 0) + (syn('harvest') >= 2 ? 100 : 0)
+      const mag = P.stats.magnet + (syn('harvest') >= 2 ? 100 : 0)
       if (G.vacuum || d < mag) {
         const s = G.vacuum ? 1400 : 900 * (1 - d / mag) + 250
         g.vx += (dx / d) * s * dt * 6
@@ -2996,10 +2824,9 @@ function updateGeoms(dt) {
       if (d < P.r + 14) {
         g.dead = true
         const maxed = G.mult >= multCap()
-        gainMult((syn('harvest') >= 1 ? 3 : 1) * (P.mods.has('greed') ? 2 : 1) * (P.mods.has('stakes') ? TUNING.mods.stakes.gain : 1))
-        if (P.ship.ability === 'phase') P.abil.cd = Math.max(0, P.abil.cd - TUNING.ability.phase.geomCut)
-        G.bank += P.mods.has('greed') ? 2 : 1
-        if (G.endless) G.xp += P.mods.has('greed') ? 2 : 1
+        gainMult((syn('harvest') >= 1 ? 3 : 1) * (P.mods.has('stakes') ? TUNING.mods.stakes.gain : 1))
+        G.bank++
+        if (G.endless) G.xp++
         // Jackpot (Greed + Overclock): at max multiplier geoms score 5x, and every 150 give a bomb.
         const jackpot = P.mods.has('jackpot') && maxed
         G.score += Math.round(10 * G.mult * huntedMul() * (jackpot ? TUNING.mods.jackpot.geomScore : 1))
@@ -3197,12 +3024,10 @@ function updatePlay(rawDt) {
 function cardKey(c) {
   return (c.kind === 'weapon' || c.kind === 'wlevel' ? 'w:' : c.kind === 'passive' || c.kind === 'plevel' ? 'p:' : c.kind + ':') + c.id
 }
-/** Whether this ship can use a card that needs bullets, a swarm (drones, blades or turrets) or bombs. */
+/** Whether this ship can use a card that needs a swarm (drones, blades or turrets) or bombs. */
 function meets(P, need) {
-  if (need === 'bullets') return P.weapons.some((w) => w.id !== 'laser') || P.passives.some((p) => p.id === 'drones') || P.ship.ability === 'turret'
   if (need === 'swarm') return P.passives.length > 0 || P.ship.ability === 'turret'
   if (need === 'bombs') return !P.ship.noBombs
-  if (need === 'gun') return P.weapons.some((w) => w.id !== 'laser')
   return true
 }
 function buildPool() {
@@ -3220,15 +3045,14 @@ function buildPool() {
     // Ship cards stand in for weapon cards, so they come up about as often.
     if (meets(P, s.needs) && (!s.ok || s.ok(P))) pool.push({ kind: 'stat', id: s.id, rarity: s.rarity, w: s.only ? 1.8 : 1 })
   }
-  const modeOk = (m) => !m.mode || m.mode === (G.endless ? 'endless' : 'campaign')
-  for (const m of MODS) if (!P.mods.has(m.id) && unlocked(m.unlock) && meets(P, m.needs) && modeOk(m)) pool.push({ kind: 'mod', id: m.id, rarity: m.rarity, w: 0.75 })
+  for (const m of MODS) if (!P.mods.has(m.id) && unlocked(m.unlock) && meets(P, m.needs)) pool.push({ kind: 'mod', id: m.id, rarity: m.rarity, w: 0.75 })
   // Fusions only come up once you own both parts, and then often: they are what that pair was building toward.
   for (const f of FUSIONS) if (!P.mods.has(f.id) && f.parts.every((id) => P.mods.has(id)) && meets(P, f.needs)) pool.push({ kind: 'mod', id: f.id, rarity: 2, w: TUNING.mods.fusionWeight })
   return pool.filter((c) => !G.banished.has(cardKey(c)))
 }
 // Rarity weights by draft kind: a normal draft gets rarer cards as the sectors go by; a Supply Drop, an
-// elite bounty and the draft after a hot wave are rare or better; Chaos Pact's reward is Legendary only.
-const DRAFT_RW = { rare: [0, 1, 0.5], legend: [0, 0, 1] }
+// elite bounty, a beacon and the draft after a hot wave are rare or better.
+const DRAFT_RW = { rare: [0, 1, 0.5] }
 function drawCards(n, exclude = []) {
   const rw = DRAFT_RW[G.draftRw] ?? [1, 0.55 + G.sector * 0.1, 0.1 + G.sector * 0.07]
   let pool = buildPool().filter((c) => !exclude.some((x) => cardKey(x) === cardKey(c)))
@@ -3242,17 +3066,14 @@ function drawCards(n, exclude = []) {
   }
   return out
 }
-const draftSize = (kind) => (G.P.mods.has('wide') || kind === 'surge' ? 4 : 3)
+const draftSize = () => (G.P.mods.has('wide') ? 4 : 3)
 // What each kind of draft is called, the line under it, and its rarity.
 const DRAFT_KINDS = {
   normal: { title: 'CHOOSE AN UPGRADE', rw: null },
   hot: { title: 'HOT WAVE REWARD', sub: 'Rare or better', color: '#ff7a2f', rw: 'rare' },
   supply: { title: 'SUPPLY DROP', sub: 'Bonus draft: rare or better', color: '#d8ff3a', rw: 'rare' },
   bounty: { title: 'ELITE BOUNTY', sub: 'Bonus draft from an elite core: rare or better', color: '#ffc93c', rw: 'rare' },
-  legend: { title: 'CHAOS REWARD', sub: 'You survived the Chaos Pact: Legendary only', color: '#ffc93c', rw: 'legend' },
-  surge: { title: 'SURGE REWARD', sub: 'You survived the surge: four cards, rare or better', color: '#ff7a2f', rw: 'rare' },
-  beacon: { title: 'BEACON REWARD', sub: 'Bonus draft from a beacon: rare or better', color: '#ffc93c', rw: 'rare' },
-  pact: { title: 'PACT REWARD', sub: 'Your pact paid: rare or better', color: '#ff4d6d', rw: 'rare' }
+  beacon: { title: 'BEACON REWARD', sub: 'Bonus draft from a beacon: rare or better', color: '#ffc93c', rw: 'rare' }
 }
 /** Open a draft. In Endless, a banked elite core opens as a bounty. */
 function openDraft(kind = 'normal') {
@@ -3266,23 +3087,20 @@ function openDraft(kind = 'normal') {
   screen = 'draft'
   menuLock = 0.45
   sfx.levelUp()
-  sfx.laser(false)
-  G.laserOn = false
 }
-/** A draft's cards. A normal draft may offer a pact in place of its last card, and in Endless it adds the Surge card. */
+/** A draft's cards. A normal draft may offer a pact in place of its last card. */
 function dealCards(kind) {
-  const cards = drawCards(draftSize(kind))
+  const cards = drawCards(draftSize())
   if (kind === 'normal' && !G.pact && cards.length && Math.random() < TUNING.pact.chance) {
     const p = pickPact()
     if (p) cards[cards.length - 1] = p
   }
-  if (kind === 'normal' && G.endless && !G.surge) cards.push({ kind: 'surge', id: 'surge', rarity: 1 })
   return cards
 }
 /** Whether this ship can take pact p: it needs what the pact takes away, and must gain from its payoff. */
 function pactOk(p) {
   const P = G.P
-  if (p.needs === 'gun') return P.weapons.some((w) => w.id !== 'laser' && w.lvl < MAX_LVL)
+  if (p.id === 'overheat') return P.weapons.some((w) => w.lvl < MAX_LVL)
   if (p.needs === 'bombs') return !P.ship.noBombs
   if (p.id === 'brittle') return !P.mods.has('glass') && P.maxHp > 1
   if (p.id === 'drought') return G.mult < multCap()
@@ -3297,12 +3115,6 @@ const pactDef = (id) => PACTS.find((p) => p.id === id)
 function bankBonus(kind) {
   G.bonus.push(kind)
   if (G.endless) G.pending++
-}
-function startSurge() {
-  G.surge = TUNING.surge.time
-  const kinds = Object.keys(ELITES).filter((k) => ELITES[k].fromT <= G.time)
-  spawnElite(pick(kinds.length ? kinds : ['gunship']))
-  G.synNote = { text: 'SURGE', sub: `Survive ${TUNING.surge.time} s for a draft of four, rare or better`, color: '#ff7a2f', t: 3.5 }
 }
 function startPact(id) {
   const P = G.P
@@ -3319,7 +3131,7 @@ function payPact() {
   const { id, hp } = G.pact
   G.pact = null
   if (id === 'overheat') {
-    const w = P.weapons.find((w) => w.id !== 'laser')
+    const w = P.weapons[0]
     if (w) w.lvl = Math.min(MAX_LVL, w.lvl + 2)
   } else if (id === 'blackout') {
     P.bombMax++
@@ -3327,8 +3139,7 @@ function payPact() {
   } else if (id === 'brittle') {
     P.maxHp += hp // anything gained while it ran (a Hull Plating, Fortress) is kept on top
     P.hp = P.maxHp
-  } else if (id === 'swarm') bankBonus('pact')
-  else if (id === 'drought') {
+  } else if (id === 'drought') {
     G.mult = multCap()
     G.multProg = 0
     G.bestMult = Math.max(G.bestMult, G.mult)
@@ -3341,18 +3152,10 @@ function payPact() {
   sfx.levelUp()
   rumble(0.4, 0.3, 200)
 }
-/** Surge, pacts and beacons, once a frame of play. */
+/** Pacts and beacons, once a frame of play. */
 function updateRisks(dt) {
   const P = G.P
   if (!P.alive) return
-  if (G.surge > 0 && (G.surge -= dt) <= 0) {
-    G.surge = 0
-    bankBonus('surge')
-    popup(P.x, P.y - 48, 'SURGE SURVIVED', '#ff7a2f', 32)
-    popup(P.x, P.y - 18, 'RARE UPGRADE BANKED', '#ffffff', 24)
-    ring(P.x, P.y, 200, '#ff7a2f', 0.5, 5)
-    sfx.buy()
-  }
   if (G.pact && (G.pact.t -= dt) <= 0) payPact()
   if (G.endless) updateBeacon(dt)
 }
@@ -3412,7 +3215,6 @@ function queueDrafts() {
   G.bounty = 0
   q.push(...G.bonus)
   G.bonus = []
-  if (G.chaos > 0 && --G.chaos === 0) q.push('legend')
   if (G.hot) G.rerolls++
   G.draftQueue = q
   openDraft(G.draftQueue.shift())
@@ -3437,8 +3239,6 @@ function cardInfo(c) {
       const s = statDef(c.id)
       return { kind: s.only ? 'SHIP UPGRADE' : 'UPGRADE', name: s.name, desc: s.desc, color: FAMILIES[s.fam].color, glyph: 'fam-' + s.fam }
     }
-    case 'surge':
-      return { kind: 'SURGE', tag: `${TUNING.surge.time} S`, band: '#ff7a2f', name: 'Not yet', desc: 'Take nothing now.', bad: `${TUNING.surge.time} s: a 30% bigger swarm and an elite.`, then: 'Then: four cards, rare or better.', footer: 'BETTER LATER', color: '#ff7a2f', glyph: 'surge' }
     case 'pact': {
       const p = pactDef(c.id)
       return { kind: 'PACT', tag: `${p.t} S`, band: '#ff4d6d', name: p.name, desc: '', bad: p.curse, then: p.reward, footer: 'PAYS OUT AT 0:00', footerShort: 'PAYS AT 0:00', color: '#ff4d6d', glyph: 'pact' }
@@ -3473,15 +3273,13 @@ function applyCard(c) {
   } else {
     P.mods.add(c.id)
     if (c.id === 'glass') P.maxHp = P.hp = 1
-    if (c.id === 'chaos') G.chaos = TUNING.mods.chaos.waves
   }
   recomputeSyn()
 }
-/** A draft card that isn't an upgrade: the Surge card and pacts. Returns whether c was one. */
+/** A draft card that isn't an upgrade (a pact). Returns whether c was one. */
 function applyRisk(c) {
-  if (c.kind === 'surge') startSurge()
-  else if (c.kind === 'pact') startPact(c.id)
-  else return false
+  if (c.kind !== 'pact') return false
+  startPact(c.id)
   return true
 }
 // The draft's layout in the 1280×800 box: three cards (four with Wide Draft) and, for mouse and touch,
@@ -3500,7 +3298,7 @@ const DRAFT_BTN = {
   skip: { x: 884, y: 722, w: 220, h: 48 }
 }
 /** Between campaign waves 1 to 8: take the next wave as planned, or hot for a better draft after it. */
-const routeDue = () => !G.endless && G.wave + 1 >= TUNING.route.firstWave && G.wave + 1 <= 9 && G.chaos === 0
+const routeDue = () => !G.endless && G.wave + 1 >= TUNING.route.firstWave && G.wave + 1 <= 9
 function openRoute() {
   G.draft = { route: true, cards: [{ route: 'normal' }, { route: 'hot' }], sel: 0, t: 0, downs: new Set() }
   screen = 'draft'
@@ -3561,7 +3359,7 @@ function updateDraft(dt) {
       sfx.buy()
     } else sfx.deny()
   } else if (input.pressed('x') || tapIn(DRAFT_BTN.banish)) {
-    if (G.banishes > 0 && d.cards.length && d.cards[d.sel].kind !== 'surge') {
+    if (G.banishes > 0 && d.cards.length) {
       G.banishes--
       const c = d.cards[d.sel]
       G.banished.add(cardKey(c))
@@ -3633,7 +3431,6 @@ function finishRun(win) {
   overMenu.select('again')
   menuLock = 1
   music.setIntensity(0)
-  sfx.laser(false)
 }
 
 // ---------- pause, settings, run start ----------
@@ -3645,8 +3442,6 @@ function openPause() {
   screen = 'paused'
   syncPauseUpgrade()
   pauseMenu.select('resume')
-  sfx.laser(false)
-  if (G) G.laserOn = false
   writeSave()
 }
 function openSettings(from) {
@@ -4337,23 +4132,6 @@ function drawWorld() {
     ctx.stroke()
   }
   // Laser beam.
-  if (G.beam) {
-    const bm = G.beam
-    const flick = 0.85 + Math.random() * 0.15
-    for (const [w, c, a] of [
-      [bm.width * 2.2, '#ff4fd8', 0.25],
-      [bm.width, '#ff4fd8', 0.7],
-      [bm.width * 0.35, '#ffffff', 1]
-    ]) {
-      ctx.strokeStyle = c
-      ctx.globalAlpha = a * flick
-      ctx.lineWidth = w * flick
-      ctx.beginPath()
-      ctx.moveTo(bm.x0, bm.y0)
-      ctx.lineTo(bm.x1, bm.y1)
-      ctx.stroke()
-    }
-  }
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
   // Enemy bullets.
@@ -4367,16 +4145,6 @@ function drawWorld() {
   if (P.alive) for (const d of P.drones) blit(sprite('drone'), d.x, d.y, d.a)
   for (const t of G.turrets) blit(sprite('turret'), t.x, t.y, t.a, 1.3, t.life < 3 ? 0.4 + 0.6 * (Math.floor(t.life * 6) % 2) : 1)
   worldT()
-  if (P.command) {
-    // Carrier: where the drones are attacking.
-    ctx.strokeStyle = '#66ffd1'
-    ctx.globalAlpha = 0.35
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.arc(P.command.x, P.command.y, 46, 0, TAU)
-    ctx.stroke()
-    ctx.globalAlpha = 1
-  }
   if (barraging()) {
     // Interceptor Barrage: a pulsing ring around the ship.
     ctx.globalCompositeOperation = 'lighter'
@@ -4440,10 +4208,8 @@ function drawWorld() {
   ctx.globalCompositeOperation = 'source-over'
 
   // Player.
-  const phasing = P.ship.ability === 'phase' && P.abil.t > 0
   if (P.alive && !(P.inv > 0 && Math.floor(P.inv * 12) % 2)) {
-    blit(sprite('ship-' + P.ship.id), P.x, P.y, P.angle, 1.1, phasing ? 0.35 + Math.sin(G.time * 30) * 0.15 : 1)
-    if (phasing) blit(sprite('ship-' + P.ship.id, true), P.x, P.y, P.angle, 1.5, 0.25)
+    blit(sprite('ship-' + P.ship.id), P.x, P.y, P.angle, 1.1)
     if (P.shield > 0) {
       worldT()
       ctx.globalCompositeOperation = 'lighter'
@@ -4526,17 +4292,13 @@ function drawHud() {
   } else {
     text(isBoss ? `SECTOR ${G.sector}  ·  BOSS` : `SECTOR ${G.sector}  ·  WAVE ${G.wave}/10`, W / 2, 62, 24, sector().accent)
     // A hot wave says so, and what it pays.
-    if (G.hot && !G.boss) text(G.chaos > 0 ? `CHAOS PACT  ·  ${G.chaos} WAVE${G.chaos > 1 ? 'S' : ''} TO SURVIVE` : 'HOT WAVE  ·  RARE DRAFT AFTER', W / 2, 92, 24, '#ff7a2f')
+    if (G.hot && !G.boss) text('HOT WAVE  ·  RARE DRAFT AFTER', W / 2, 92, 24, '#ff7a2f')
     if (G.bounty > 0 && !G.boss) text(`ELITE CORE ×${G.bounty}  ·  BONUS DRAFT AFTER`, W / 2, G.hot ? 120 : 92, 24, '#ffc93c')
   }
-  // What's at stake right now: a Surge, a beacon, a pact, and a pact's bonus draft after the wave.
+  // What's at stake right now: bonus drafts after the wave, a beacon and a pact.
   let ry = G.endless ? (upgradeShown() ? 184 : 122) : G.boss ? 150 : 92 + (G.hot ? 28 : 0) + (G.bounty > 0 ? 28 : 0)
   if (!G.endless && G.bonus.length && !G.boss) {
     text(`BONUS DRAFT${G.bonus.length > 1 ? ` ×${G.bonus.length}` : ''}  ·  AFTER THIS WAVE`, W / 2, ry, 24, '#ffc93c')
-    ry += 28
-  }
-  if (G.surge > 0) {
-    text(`SURGE  ${mmss(Math.ceil(G.surge))}  ·  SURVIVE FOR A RARE UPGRADE`, W / 2, ry, 24, '#ff7a2f')
     ry += 28
   }
   if (G.beacon) {
@@ -4589,11 +4351,6 @@ function drawHud() {
     x += tw + 12
   })
   ctx.globalAlpha = 1
-  if (!P.weapons.length) {
-    const label = P.ship.id === 'carrier' ? `DRONES ×${P.drones.length}` : 'BLADES'
-    panel(48, y, 220, 52, P.ship.glow, 'rgba(4,6,16,0.7)')
-    text(label, 63, y + 34, 24, P.ship.glow, 'left')
-  }
   if (!P.ship.noBombs) {
     // Bomb: a button for mouse and touch, a prompt chip for everyone else (Space bombs on a keyboard).
     if (touchy()) button(BOMB_BTN, `BOMB${P.bombs ? '' : ' –'}`, P.bombs ? sector().accent : '#55607a')
@@ -4614,7 +4371,7 @@ function drawHud() {
   }
   const n = G.synNote
   if (n && screen === 'playing') {
-    // Clear of the UPGRADE button and of the Surge, beacon and pact lines above.
+    // Clear of the UPGRADE button and of the beacon and pact lines above.
     const ny = Math.max(168 + (upgradeShown() ? 30 : 0), G.pact ? ry + 124 : ry + 16)
     ctx.globalAlpha = Math.min(1, n.t)
     text(n.text, W / 2, ny, 30, n.color)
@@ -4726,7 +4483,7 @@ function dim(a = 0.65) {
 }
 
 function drawIcon(icon, x, y, color, t) {
-  const map = { blaster: 'player', laser: 'seeker', homing: 'drone', mortar: 'splitter', orbit: 'blade', drones: 'drone' }
+  const map = { blaster: 'player', mortar: 'splitter', orbit: 'blade', drones: 'drone' }
   const key = map[icon] ?? 'geom'
   blit(sprite(key), x, y, key === 'player' || key === 'drone' ? -Math.PI / 2 : t, 2.4)
   screenT()
@@ -4777,7 +4534,7 @@ function drawCard(c, r, sel, appear) {
   const rc = info.band ?? RARITY[c.rarity].color
   const tint = info.band ? (sel ? 'rgba(48,14,24,0.97)' : 'rgba(30,8,16,0.94)') : sel ? 'rgba(18,22,48,0.97)' : 'rgba(8,10,26,0.94)'
   panel(x, y, w, h, sel ? '#ffffff' : rc, tint, sel ? 4 : 2)
-  // Band: what kind of card it is, and its rarity (or how long a surge or pact lasts) when there's room.
+  // Band: what kind of card it is, and its rarity (or how long a pact lasts) when there's room.
   ctx.fillStyle = rc
   ctx.fillRect(x, y, w, 42)
   ctx.font = `700 24px ${FONT}`

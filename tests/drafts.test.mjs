@@ -74,9 +74,9 @@ test('offers a fusion only once both of its mods are owned', async () => {
   await startRun(page)
   const offered = () => page.evaluate(() => window.__ns.buildPool().some((c) => c.id === 'comet'))
   assert.equal(await offered(), false)
-  await giveMod(page, 'momentum')
-  assert.equal(await offered(), false)
   await giveMod(page, 'afterimage')
+  assert.equal(await offered(), false)
+  await giveMod(page, 'graze')
   assert.equal(await offered(), true)
   assert.deepEqual(errors, [])
   await context.close()
@@ -149,28 +149,6 @@ test('an elite core flies to the ship and earns a bounty draft after the wave', 
   await context.close()
 })
 
-test('Chaos Pact makes the next two waves hot, skips the route choice, then gives a Legendary-only draft', async () => {
-  const { context, page, errors } = await open()
-  await startRun(page, { wave: 3 })
-  await giveMod(page, 'chaos')
-  for (const wave of [4, 5]) {
-    await page.evaluate((n) => window.__ns.startWave(n), wave)
-    assert.equal(await page.evaluate(() => window.__ns.G.hot), true, `wave ${wave} is hot`)
-    await page.evaluate(() => window.__ns.queueDrafts())
-    if (wave === 4) {
-      await page.evaluate(() => window.__ns.afterDraft())
-      assert.equal(await screen(page), 'playing', 'no route choice during the pact')
-    }
-  }
-  const queue = await page.evaluate(() => window.__ns.G.draftQueue)
-  assert.ok(queue.includes('legend'), JSON.stringify(queue))
-  while ((await draft(page)).kind !== 'legend') await page.evaluate(() => window.__ns.afterDraft())
-  const d = await draft(page)
-  assert.ok(d.cards.length > 0 && d.cards.every((c) => c.rarity === 2), JSON.stringify(d.cards))
-  assert.deepEqual(errors, [])
-  await context.close()
-})
-
 test('Wide Draft deals four cards instead of three', async () => {
   const { context, page, errors } = await open()
   await startRun(page)
@@ -216,40 +194,17 @@ test('the draft SKIP button answers a tap on a tablet', async () => {
   await context.close()
 })
 
-test('an Endless draft offers the Surge card, which banks a rare-or-better draft of four once the surge is survived', async () => {
+test('an Endless draft deals three upgrade cards, as the campaign does', async () => {
   const { context, page, errors } = await open()
   await startRun(page, { endless: true })
   await page.evaluate(() => {
-    window.__game.TUNING.surge.time = 1
     window.__game.TUNING.pact.chance = 0
     window.__ns.G.drafted = 1 // no Supply Drop after this one
     window.__ns.openDraft()
   })
   const cards = (await draft(page)).cards
-  assert.equal(cards.at(-1).kind, 'surge')
-  await page.evaluate(() => (window.__ns.G.draft.sel = window.__ns.G.draft.cards.length - 1))
-  await pastLock(page)
-  await page.keyboard.press('Shift') // Banish can't remove it
-  assert.equal((await draft(page)).cards.at(-1).kind, 'surge')
-  await page.keyboard.press('Enter')
-  await page.waitForFunction(() => window.__ns.screen === 'playing')
-  assert.ok(await page.evaluate(() => window.__ns.G.surge > 0 && window.__ns.G.enemies.some((e) => e.elite)), 'the surge brings an elite')
-  await page.waitForFunction(() => window.__ns.G.pending === 1, null, { timeout: 4000 })
-  await page.keyboard.press('KeyF') // open the banked upgrade
-  await page.waitForTimeout(100)
-  const d = await draft(page)
-  assert.equal(d.kind, 'surge')
-  assert.equal(d.cards.length, 4)
-  assert.ok(d.cards.every((c) => c.rarity >= 1 && c.kind !== 'surge'), JSON.stringify(d.cards))
-  assert.deepEqual(errors, [])
-  await context.close()
-})
-
-test('a campaign draft never offers the Surge card', async () => {
-  const { context, page, errors } = await open()
-  await startRun(page, { wave: 3 })
-  await page.evaluate(() => window.__ns.queueDrafts())
-  assert.ok((await draft(page)).cards.every((c) => c.kind !== 'surge'))
+  assert.equal(cards.length, 3)
+  assert.ok(cards.every((c) => ['wlevel', 'plevel', 'passive', 'stat', 'mod'].includes(c.kind)), JSON.stringify(cards))
   assert.deepEqual(errors, [])
   await context.close()
 })
@@ -331,17 +286,6 @@ test('Blackout Pact blocks bombs while it runs', async () => {
   await page.keyboard.press('KeyC') // bomb
   await page.waitForTimeout(100)
   assert.equal(await page.evaluate(() => window.__ns.G.P.bombs), bombs)
-  assert.deepEqual(errors, [])
-  await context.close()
-})
-
-test('Swarm Pact pays a bonus draft after the campaign wave', async () => {
-  const { context, page, errors } = await open()
-  await startRun(page, { wave: 3 })
-  await runPact(page, 'swarm')
-  await page.waitForFunction(() => window.__ns.G.pact === null, null, { timeout: 3000 })
-  await page.evaluate(() => window.__ns.queueDrafts())
-  assert.deepEqual(await page.evaluate(() => window.__ns.G.draftQueue), ['pact'])
   assert.deepEqual(errors, [])
   await context.close()
 })

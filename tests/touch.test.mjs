@@ -227,8 +227,8 @@ test('lifting the steering thumb over a card does not pick it', async () => {
   const { context, page, errors } = await open()
   await startRun(page, true)
   const touch = await touchscreen(context, page)
-  // Over the second card, which starts selected. An Endless draft has four: three upgrades and the Surge card.
-  const thumb = await toPageUi(page, ...middle(await page.evaluate(() => window.__game.draftCardRect(1, 4, true))))
+  // Over the second card, which starts selected. An Endless draft has three.
+  const thumb = await toPageUi(page, ...middle(await page.evaluate(() => window.__game.draftCardRect(1, 3, true))))
   await touch('touchStart', [[thumb.x, thumb.y, 0]])
   await page.waitForTimeout(50)
   await page.evaluate(() => window.__ns.openDraft())
@@ -244,8 +244,8 @@ test('picks a draft card with a second finger while the first is still down', as
   const { context, page, errors } = await open()
   await startRun(page, true)
   const touch = await touchscreen(context, page)
-  // Over the second card, which starts selected. An Endless draft has four: three upgrades and the Surge card.
-  const thumb = await toPageUi(page, ...middle(await page.evaluate(() => window.__game.draftCardRect(1, 4, true))))
+  // Over the second card, which starts selected. An Endless draft has three.
+  const thumb = await toPageUi(page, ...middle(await page.evaluate(() => window.__game.draftCardRect(1, 3, true))))
   await touch('touchStart', [[thumb.x, thumb.y, 0]])
   await page.waitForTimeout(50)
   await page.evaluate(() => {

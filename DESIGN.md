@@ -7,8 +7,8 @@
 Reverse-engineered from the shipped code (`game.js`, `data.js`, `glyphs.js`, `sfx.js`, `grid.js`, `input.js`). It describes what the game does today, not what it could do.
 
 ## Fun targets
-- **Primary:** Sensation. Every kill sprays glowing particles, the spring-mesh background grid ripples and sinks into gravity wells, bombs flash and shake the screen, and a generative synthwave loop and WebAudio SFX (with laser hum) back it up.
-- **Secondary:** Expression. Seven ships that play very differently (each has its own weapon for the whole run, an LT ability and a rule), a 3-card draft after every wave, and seven synergy families: every card belongs to one, and owning 2 / 4 / 6 of a family unlocks escalating bonuses, so a focused build snowballs into real power. Cards are only offered when they work with your ship. Supply Drops (bonus rare drafts) replace the shop.
+- **Primary:** Sensation. Every kill sprays glowing particles, the spring-mesh background grid ripples and sinks into gravity wells, bombs flash and shake the screen, and a generative synthwave loop and WebAudio SFX back it up.
+- **Secondary:** Expression. Three ships that play very differently (each has its own weapon for the whole run, an LT ability and a rule), a 3-card draft after every wave, and seven synergy families: every card belongs to one, and owning 2 / 4 / 6 of a family unlocks escalating bonuses, so a focused build snowballs into real power. Cards are only offered when they work with your ship. Supply Drops (bonus rare drafts) replace the shop.
 - **Secondary:** Challenge. A swarm that scales with your build power, a score multiplier that resets when you're hit, and a boss every 10 waves (Hexacore, The Serpent, The Eye) across 3 sectors.
 
 See [framework.md](../../docs/game-design/framework.md). Each target maps to a mechanic or feedback above.
@@ -25,7 +25,7 @@ See [framework.md](../../docs/game-design/framework.md). Each target maps to a m
 | Players | 1, against the swarm |
 | Objectives | Survive and clear waves, beat each sector's boss, and chase a high score |
 | Procedures | Move with the left stick, aim and auto-fire with the right stick, use the ship ability, bomb, pick draft cards, reroll and banish |
-| Rules | Touching an enemy or enemy bullet costs 1 HP (shields absorb a hit and push nearby enemies back without killing them; brief invulnerability). Shields cap at 3. Geometry Wars-style multiplier: +1 every 25 geoms, capped at x10 (x20 with Harvest III), it slips one step per second after 4s without a geom, and a hit halves it. One weapon per ship (drafts level it up, there is no weapon switching), 2 passives max, each mod once. Cards that need bullets, a swarm (drones, blades or turrets) or bombs are only offered to ships that have them. Carrier and Reaper have no gun: their ship cards stand in for weapon levels. |
+| Rules | Touching an enemy or enemy bullet costs 1 HP (shields absorb a hit and push nearby enemies back without killing them; brief invulnerability). Shields cap at 3. Geometry Wars-style multiplier: +1 every 25 geoms, capped at x10 (x20 with Harvest III), it slips one step per second after 4s without a geom, and a hit halves it. One weapon per ship (drafts level it up, there is no weapon switching), 2 passives max, each mod once. Cards that need a swarm (drones, blades or turrets) or bombs are only offered to ships that have them. |
 | Resources | HP and shields, bombs (start 2, max 3 base, up to 6), geoms (score multiplier; XP in Endless), reroll and banish tokens (Spare Parts card adds more), weapon levels (1 to 5) |
 | Conflict | Nine enemy types unlocking by wave (wanderer, seeker, dodger, splitter, snake, lancer, tank, gravity well, spawner), four elites with health bars (Gunship, Broodmother, Lance, Juggernaut) plus three bosses; enemy HP and speed scale per wave and with build power |
 | Boundaries | Both modes: a 2400x1500 arena with a camera that follows the ship (eased look-ahead along movement only; aiming never moves it), and red arrows at the screen edge for nearby off-screen enemies (elites and a wave's last stragglers are always marked). Boss fights lock the camera onto one screen-sized boss arena with red walls until the boss dies |
@@ -65,21 +65,17 @@ See [framework.md](../../docs/game-design/framework.md). Each target maps to a m
 - **Hero idea:** the same scene laid out from the window, the ship and the well in the middle and the lower left kept calm (`art/hero.html`, drawn by `art/swarm.js` with the game's own shapes and grid)
 
 ## Audio
-- **SFX:** WebAudio synth in `sfx.js`: shoot, heavy, missile, hit, deflect, explode, pickup, bomb, player hit, shield, menu move/select/deny, buy, wave clear, boss warning, level up, laser hum. Repeats are rate-limited
+- **SFX:** WebAudio synth in `sfx.js`: shoot, heavy, missile, hit, deflect, explode, pickup, bomb, player hit, shield, menu move/select/deny, buy, wave clear, boss warning, level up. Repeats are rate-limited
 - **Music:** generative synthwave loop with three intensity levels (title, wave, boss). Music and SFX volume (0 to 10) are in Settings
 - **Rumble:** hits, shield breaks, bombs, death, boss warnings and boss kills (toggle in Settings)
 
 ## Scope
-## Ships (1.7, 1.8, 1.13)
-All seven are available from the start. Each keeps its weapon for the whole run.
+## Ships (1.7, 1.8, 1.13, 1.22)
+All three are available from the start. Each keeps its weapon for the whole run. 1.22 cut the roster from seven to three (Hunter, Phantom, Carrier and Reaper went, with the Pulse Laser and Homing Swarm), so mods and stat cards can be balanced against fewer ships; a save on a removed ship starts on the Interceptor.
 | Ship | Loadout | Ability (LT) | Rule |
 |---|---|---|---|
 | Interceptor | 3 HP, Twin Blaster | Barrage: 3s of triple fire rate with +1 pierce (9s cooldown) | Every kill during a Barrage adds 0.1s to it, up to +2s |
-| Phantom | 2 HP, fast, +25% damage, Pulse Laser | Phase: 1.4s intangible, burning anything it flies through | Every geom cuts 0.15s off the Phase cooldown |
-| Carrier | 3 HP, no gun, 4 drones | Frenzy: drones fire 3x as fast for 3.5s | Right stick sends the drone swarm to a point ahead of the ship |
-| Reaper | 3 HP, no gun, orbit blades (wider) | Reap: slash dash in the aim direction; it ends in a shockwave that shoves nearby enemies back and clears nearby bullets, with 0.5s of invulnerability | Kills during a Reap refund 0.6s of its cooldown, so Reaps chain; a Reap that kills nothing refunds half its cooldown |
 | Warden | 4 HP, Twin Blaster at 60% damage | Turret: drop a turret (3 at once, 25s) | Turrets inherit damage, fire-rate, crit and swarm upgrades |
-| Hunter | 3 HP, Homing Swarm | Salvo: ring of 16 homing missiles | Missiles launch by themselves at nearby enemies; the right stick steers |
 | Bombard | 4 HP, Nova Mortar | Detonate: blow every shell in flight where it is | Slow fire (about one shell a second), but a shell bursts in a huge blast and every kill in a blast sets off another, up to 3 to 6 links deep (by weapon level), so a swarm lined up behind you goes up in one shot. Numbers in `TUNING.mortar` |
 
 ## Synergy families (1.7)
@@ -117,26 +113,21 @@ Campaign: one elite joins waves 3, 6 and 8 of every sector. Endless: first at 40
 | Hot wave reward | After a wave you chose to make hot (+1 reroll) | Rare or better |
 | Supply Drop | After waves 5 and 10; Endless every 5th upgrade | Rare or better |
 | Elite bounty | One per elite core collected (Endless: the next banked upgrade opens as a bounty) | Rare or better |
-| Chaos reward | After surviving Chaos Pact's two waves | Legendary only |
-| Surge reward | Endless: after surviving a Surge (1.21) | Four cards, rare or better |
 | Beacon reward | Endless: a beacon held to full charge (1.21) | Rare or better |
-| Pact reward | Swarm Pact paid (1.21) | Rare or better |
 A campaign wave's drafts come one after another (`queueDrafts`), then the Next wave choice. Bonus drafts earned during a wave (`G.bonus`) join the queue; in Endless each is a banked upgrade (UPGRADE ×N) that opens as its kind.
 
-**Next wave choice.** Before campaign waves 2 to 9 (not during a Chaos Pact): **As planned**, or **Hot wave**: an extra elite and a 30% bigger swarm (`TUNING.route.density`), paid with a rare-or-better draft and +1 reroll. The HUD says HOT WAVE while it runs. Boss waves are never hot.
+**Next wave choice.** Before campaign waves 2 to 9: **As planned**, or **Hot wave**: an extra elite and a 30% bigger swarm (`TUNING.route.density`), paid with a rare-or-better draft and +1 reroll. The HUD says HOT WAVE while it runs. Boss waves are never hot.
 
 **Elite cores.** A killed elite drops a gold core that flies to the ship after 0.6s (`TUNING.core`); collecting it banks a bounty draft (HUD: ELITE CORE ×N).
 
 **Skip.** B on any draft (not the Next wave choice) takes nothing and pays +1 reroll and 500 × multiplier points, so passing on weak cards is a real choice.
 
-**Mods (32).** The 20 from before 1.20 plus 12 new ones. Trade-offs show their downside on the card (Glass Cannon's, double damage but max HP 1, now has its own line). New trade-offs: Steady Aim (still: +80% damage, shots pierce everything; moving: 30% slower fire), Last Stand (at 1 HP: double damage and fire rate), High Stakes (multiplier cap +10, geoms count double; a hit resets it to x1), Hunted (+50% score and geoms; a 25% bigger, 10% faster swarm), Chaos Pact (campaign only: the next two waves are hot, then a Legendary-only draft). New ways to play: Graze Engine (enemy bullets passing within 46px cut the ability cooldown and score), Deflector Rounds (shots destroy enemy bullets), Tail Gun (the gun fires backwards at half damage), Gravity Rounds (hits pull nearby enemies in), Geom Sparks (each geom zaps the nearest enemy), Echo (a ghost 0.7s behind the ship fires the gun at 40%). Draft mods: Wide Draft (four cards). Cards that need a gun or bullets are only offered to ships that have them. Numbers in `TUNING.mods`.
+**Mods (24).** 1.20 added 12 to the 20 before it; 1.22 cut the seven that only repeated a family bonus or a stat card (Hive Mind, Aegis Field, Rubber Walls, Slipstream, Momentum, Greed, Overdrive) and Chaos Pact. Trade-offs show their downside on the card (Glass Cannon's, double damage but max HP 1, now has its own line). New trade-offs: Steady Aim (still: +80% damage, shots pierce everything; moving: 30% slower fire), Last Stand (at 1 HP: double damage and fire rate), High Stakes (multiplier cap +10, geoms count double; a hit resets it to x1), Hunted (+50% score and geoms; a 25% bigger, 10% faster swarm). New ways to play: Graze Engine (enemy bullets passing within 46px cut the ability cooldown and score), Deflector Rounds (shots destroy enemy bullets), Tail Gun (the gun fires backwards at half damage), Gravity Rounds (hits pull nearby enemies in), Geom Sparks (each geom zaps the nearest enemy), Echo (a ghost 0.7s behind the ship fires the gun at 40%). Draft mods: Wide Draft (four cards). Cards that need a swarm (Drone Firmware, Drone Uplink) or bombs are only offered to ships that have them. Numbers in `TUNING.mods`.
 
-**Fusions (5).** Legendary cards offered only once both of their mods are owned, and then often (`fusionWeight`): Meltdown (Fission + Chain Reaction: 6 exploding shards), Comet (Momentum + Afterimage: ram through small enemies at full speed), Event Horizon (Singularity + Bomb Reactor: bomb black holes last twice as long and pull wider, every 25 eaten is a bomb), Jackpot (Greed + Overclock: at max multiplier geoms score 5x, every 150 gives a bomb), Frostbite (Cryo Rounds + Chain Reaction: slowed enemies shatter and freeze everything near them for 1.5s).
+**Fusions (5).** Legendary cards offered only once both of their mods are owned, and then often (`fusionWeight`): Meltdown (Fission + Chain Reaction: 6 exploding shards), Comet (Afterimage + Graze Engine since 1.22: ram through small enemies at full speed), Event Horizon (Singularity + Bomb Reactor: bomb black holes last twice as long and pull wider, every 25 eaten is a bomb), Jackpot (High Stakes + Overclock since 1.22: at max multiplier geoms score 5x, every 150 gives a bomb), Frostbite (Cryo Rounds + Chain Reaction: slowed enemies shatter and freeze everything near them for 1.5s).
 
 ## Endless risks and pacts (1.21)
-Picked from mock-ups (canvas page "Endless risks"): Overdrive option 2, beacons option 2, pacts option 1. Numbers in `TUNING.surge`, `TUNING.beacon` and `TUNING.pact`.
-
-**Surge (Endless).** Every normal Endless draft adds one more card (a fourth, or a fifth with Wide Draft), **Not yet** (orange band, SURGE · 45 S): take nothing now; for 45 s the swarm is 30% bigger and an elite arrives at once. Survive it and a banked upgrade opens as a Surge reward: four cards, rare or better. It is called Surge in the game because Overdrive is already a mod. It can't be banished, and isn't offered while a Surge runs. With Wide Draft the draft has five cards (narrow cards shorten family names to three letters).
+Picked from mock-ups (canvas page "Endless risks"): Overdrive option 2, beacons option 2, pacts option 1. 1.22 removed the Surge card (Overdrive option 2) and the Swarm Pact. Numbers in `TUNING.beacon` and `TUNING.pact`.
 
 **Beacons (Endless).** The first appears 70 s in, then 80 s after the last one went, 450–800 px from the ship (a gold arrow at the screen edge points to it). Inside its 150 px ring it charges in 6 s while the swarm is 50% bigger; outside it drains over 10 s, and after 40 s spent outside it it goes. Full charge banks a rare-or-better upgrade. The HUD says GONE IN m:ss, or HOLD THE BEACON while you're in it.
 
@@ -146,7 +137,6 @@ Picked from mock-ups (canvas page "Endless risks"): Overdrive option 2, beacons 
 | Overheat | 40 s: gun fires 30% slower | Weapon +2 levels | A gun below max level |
 | Blackout | 40 s: no bombs | +1 bomb slot, all slots full | The ship has bombs |
 | Brittle | 30 s: 1 max HP | Max HP back, +1, full heal | Not Glass Cannon |
-| Swarm | 40 s: swarm 30% bigger | A rare-or-better draft (after the wave; banked in Endless) | Always |
 | Drought | 30 s: geoms don't raise the multiplier (it doesn't decay either) | Multiplier jumps to its cap | Below the cap |
 
 **Pause and results.** Pause puts its menu on the left and the build (ship, weapon, families with their tiers, mods as icon chips) on the right. Results show the score large, four stat tiles (kills, best multiplier, elites, bosses), the build panel and the menu.
@@ -155,9 +145,9 @@ Picked from mock-ups (canvas page "Endless risks"): Overdrive option 2, beacons 
 The gravity well enemy spawns **dormant** (a dashed red ring that doesn't pull). Shooting it wakes it up: an active black hole pulls in you, enemies, geoms and your bullets, swallows enemies and grows. After swallowing 14 enemies it goes **critical** (shudders and flashes for 1.6s) and **overloads**, bursting into a swarm of fast swarmers (4 + swallowed, max 22) and shoving you away. **Destroying** it first sets off a blast (190px + 8px per swallowed enemy) that kills nearby enemies (bosses and elites take 20 damage) and pays 100 x multiplier per swallowed enemy. The Eye's black holes spawn already active. Numbers in `TUNING.well`.
 
 **v1 must-haves**
-- Twin-stick movement, aiming and bombs; 4 primary weapons (Twin Blaster, Pulse Laser, Homing Swarm, Nova Mortar), 2 passives, 11 stat cards, 16 mods
+- Twin-stick movement, aiming and bombs; 2 primary weapons (Twin Blaster, Nova Mortar), 2 passives, 14 stat cards, 24 mods and 5 fusions
 - 3 sectors of 10 waves each, 9 enemy types, 3 bosses, Supply Drops after waves 5 and 10
-- 7 ships and all mods available from the start, saved stats; title with ship select, pause, game over and victory screens
+- 3 ships and all mods available from the start, saved stats; title with ship select, pause, game over and victory screens
 
 **Accessibility and settings (1.3)**
 - Difficulty: Relaxed (+2 hull, 70% enemy HP, slower swarm and bullets, fewer enemies, longer recovery, half score), Normal, Hard (1.5x score)
@@ -177,7 +167,7 @@ Tailored from [complete-game.md](../../docs/game-design/complete-game.md):
 - [x] Difficulty curve: new enemy types by wave, scaling HP and speed, bosses every 10 waves
 - [ ] Fair failure verified at handheld size (spawn warm-up of 0.75s and a clearing shockwave exist, but readability was not checked)
 - [x] Retry in one press from game over (A retries with the same ship and mode, B goes to the title)
-- [x] Progression and variety: drafts, Supply Drops, synergies, seven ships, 20 mods, random wave plans
+- [x] Progression and variety: drafts, Supply Drops, synergies, three ships, 24 mods and 5 fusions, random wave plans
 - [x] Visual and audio feedback on every action
 - [x] Juice: screen shake, particles capped at 900, grid ripples, slow-motion on death
 - [x] Rumble (`input.rumble()`, toggle in Settings)
@@ -207,6 +197,7 @@ Tailored from [complete-game.md](../../docs/game-design/complete-game.md):
 - Endless pacing (`TUNING.endless`): threat climbs one campaign wave every 18 s; first level-up at 30 geoms, each level needs 30% more plus 8.
 
 ## Changelog
+- 1.22.0: **Fewer ships, fewer duplicate cards.** A release that only removes, so the rest can be balanced: ships Hunter, Phantom, Carrier and Reaper (their Salvo, Phase, Frenzy and Reap abilities, the Pulse Laser with its beam and hum, Homing Swarm, Carrier's drone command, and the Drone Bay and Honed Edge ship cards); the mods that repeated a family bonus or stat card (Hive Mind, Aegis Field, Rubber Walls, Slipstream, Momentum, Greed, Overdrive); Chaos Pact and its Legendary draft; the Surge card in Endless drafts (Endless drafts have three cards again); and the Swarm Pact. Comet is now Afterimage + Graze Engine and Jackpot High Stakes + Overclock. Cards no longer check for a gun (every ship has one). A save on a removed ship starts on the Interceptor. No numbers were retuned. Tests: the Chaos Pact, Surge and Swarm Pact tests went with them, the fusion test uses the new Comet pair, the tablet thumb tests aim at a three-card draft, and `tests/ships.test.mjs` checks the three-ship title, the old-save fallback and that no removed card is offered.
 - 1.21.0: **Endless risks and pacts.** From the "Endless risks" mock-ups: the **Surge** card in Endless drafts (take nothing now, survive 45 s of a bigger swarm and an elite, then a draft of four, rare or better), **beacons** in the Endless arena (hold the ring to charge it while the swarm grows, for a bonus draft), and **pact cards** in both modes (a downside for 30 to 40 s, then a payoff: Overheat, Blackout, Brittle, Swarm, Drought). New glyphs for them in `glyphs.js`. The two touch tests that held a thumb "over the middle card" at fixed coordinates now read the selected card's rect from `window.__game.draftCardRect`, since an Endless draft has four cards and x 640 fell in a gap.
 - 1.20.0: **Better drafts, new mods and fusions.** The draft screen was redrawn (option A of three mock-ups): sharper cards with a rarity band, a line icon per mod (`glyphs.js`), a red **But…** line for trade-offs, the family it adds to, a strip of all seven families, and a SKIP button; the HUD no longer shows through. 12 new mods (five trade-offs, six that change how you fight, and Wide Draft) and 5 fusions offered once both parts are owned. Between campaign waves you choose the next wave as planned or hot for a rare draft; elites drop a core worth a bonus draft; skipping a draft pays a reroll and points; Chaos Pact trades two hot waves for a Legendary-only draft. Pause and results were restyled around the build. Fixed on the way: `openRoute` sets the draft screen itself. The touch test that tapped PICK at fixed coordinates now reads the buttons from `window.__game.draftButtons`, since the row moved from y 684 to 722.
 - 1.19.2: **Quieter Pulse Laser.** The Phantom's beam hum was a saw and square wave at 0.05, measured 21 dB louder than Twin Blaster fire and playing the whole time the beam is on. It is now a filtered triangle and sine with a slow pulse at 0.012 (`LASER_VOL` in `sfx.js`): 16 dB quieter, with the same peak as gunfire.
