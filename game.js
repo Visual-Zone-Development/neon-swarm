@@ -35,7 +35,7 @@ const TUNING = {
     hunted: { score: 1.5, geoms: 1.5, size: 1.25, speed: 1.1 },
     graze: { r: 46, cdCut: 0.35, score: 25 }, // a bullet passing within r of you (without hitting) cuts cd seconds off your ability
     tailDmg: 0.5,
-    gravity: { r: 150, pull: 22 }, // each hit pulls enemies within r this many px toward it
+    gravity: { r: 150, pull: 22, ease: 10, ringGap: 0.3 }, // each hit slides enemies within r about pull px toward it, easing out at ease per second; a pull ring shows at most every ringGap s per target
     sparks: { dmg: 1.4, range: 420, perSec: 24 },
     echo: { delay: 0.7, dmg: 0.4 },
     meltdown: { shards: 6, splash: 60 },
@@ -847,7 +847,7 @@ function updateFx(dt) {
   compact(fx.parts)
   for (const r of fx.rings) {
     r.life -= dt
-    r.r += (r.max - r.r) * Math.min(1, dt * 8)
+    r.r += ((r.to ?? r.max) - r.r) * Math.min(1, dt * (r.to != null ? 12 : 8))
     if (r.life <= 0) r.dead = true
   }
   compact(fx.rings)
@@ -1351,15 +1351,53 @@ function aliveCount() {
   return n
 }
 
+/** Gravity Rounds: start the enemies around a hit sliding toward it. The slide totals about TUNING.mods.gravity.pull px. */
+function gravityPull(e, x, y) {
+  const GR = TUNING.mods.gravity
+  let pulled = false
+  forNear(x, y, GR.r, (o) => {
+    if (o === e || o.dead || o.fixed || o.boss || o.bossPart || o.elite || o.type === 'well') return false
+    const ox = x - o.x
+    const oy = y - o.y
+    const od = Math.hypot(ox, oy) || 1
+    if (od > GR.r || od < e.r + o.r) return false
+    const step = Math.min(GR.pull, od - e.r - o.r)
+    // The speed that covers step as it eases out; repeated hits add up, but no faster than two pulls' worth.
+    o.gvx = (o.gvx || 0) + (ox / od) * step * GR.ease
+    o.gvy = (o.gvy || 0) + (oy / od) * step * GR.ease
+    const v = Math.hypot(o.gvx, o.gvy)
+    const cap = GR.pull * GR.ease * 2
+    if (v > cap) {
+      o.gvx *= cap / v
+      o.gvy *= cap / v
+    }
+    pulled = true
+    return false
+  })
+  if (pulled && !(G.time - (e.gravAt ?? -9) < GR.ringGap)) {
+    e.gravAt = G.time
+    fx.rings.push({ x, y, r: GR.r * 0.75, max: GR.r * 0.75, to: e.r, color: '#c08bff', life: 0.28, maxLife: 0.28, w: 3 })
+  }
+}
+
 function updateEnemies(dt) {
   const P = G.P
   G.enemyTick = (G.enemyTick ?? 0) + 1
+  const pullEase = Math.exp(-TUNING.mods.gravity.ease * dt)
   for (const e of G.enemies) {
     if (e.dead) continue
     if (e.spawnT > 0) {
       e.spawnT -= dt
       if (e.spawnT <= 0) grid.force(e.x, e.y, 2.5, 90)
       continue
+    }
+    // Gravity Rounds' slide, frozen or not: it eases out over about a quarter of a second.
+    if (e.gvx || e.gvy) {
+      e.x += e.gvx * dt
+      e.y += e.gvy * dt
+      e.gvx *= pullEase
+      e.gvy *= pullEase
+      if (Math.abs(e.gvx) + Math.abs(e.gvy) < 4) e.gvx = e.gvy = 0
     }
     if (e.hitFlash > 0) e.hitFlash -= dt
     if (e.bladeCd > 0) e.bladeCd -= dt
@@ -2814,20 +2852,8 @@ function updateBullets(dt) {
       damage(e, b.dmg)
       sfx.hit()
       // Gravity Rounds: a hit tugs the enemies around it toward the target, bunching the swarm up.
-      if (G.P.mods.has('gravity')) {
-        const GR = TUNING.mods.gravity
-        forNear(b.x, b.y, GR.r, (o) => {
-          if (o === e || o.dead || o.boss || o.bossPart || o.elite || o.type === 'well') return false
-          const ox = b.x - o.x
-          const oy = b.y - o.y
-          const od = Math.hypot(ox, oy) || 1
-          if (od > GR.r || od < e.r + o.r) return false
-          const step = Math.min(GR.pull, od - e.r - o.r)
-          o.x += (ox / od) * step
-          o.y += (oy / od) * step
-          return false
-        })
-      }
+      // The tug is a slide that eases out (updateEnemies moves them), and a ring closes in on the hit to show it.
+      if (G.P.mods.has('gravity')) gravityPull(e, b.x, b.y)
       if (b.splash) {
         ring(b.x, b.y, b.splash, b.color, 0.25, 3)
         forNear(b.x, b.y, b.splash, (o) => {
@@ -3432,16 +3458,21 @@ function applyRisk(c) {
 // a row of buttons along the bottom. The selected card rises a little.
 const DRAFT_Y = 178
 const DRAFT_H = 440
+// The selected upgrade card grows downward: what it does for its family, then the band you pick it with.
+const DRAFT_EXT = 100
 function draftCardRect(i, n, sel = false) {
   const w = n >= 5 ? 218 : n === 4 ? 270 : n === 2 ? 400 : 340
   const gap = n >= 5 ? 16 : n === 4 ? 24 : n === 2 ? 48 : 32
-  return { x: BW / 2 - (n * w + (n - 1) * gap) / 2 + i * (w + gap), y: DRAFT_Y - (sel ? 16 : 0), w, h: DRAFT_H + (sel ? 16 : 0) }
+  const ext = sel && !G?.draft?.route ? DRAFT_EXT : 0
+  return { x: BW / 2 - (n * w + (n - 1) * gap) / 2 + i * (w + gap), y: DRAFT_Y - (sel ? 16 : 0), w, h: DRAFT_H + (sel ? 16 : 0) + ext }
 }
+// Touch and mouse: the selected card is the pick button, so the row below only holds the rest.
+// pick is the route screen's GO, and CONTINUE when a draft has no cards left.
 const DRAFT_BTN = {
-  pick: { x: 176, y: 722, w: 220, h: 48 },
-  reroll: { x: 412, y: 722, w: 220, h: 48 },
-  banish: { x: 648, y: 722, w: 220, h: 48 },
-  skip: { x: 884, y: 722, w: 220, h: 48 }
+  pick: { x: 530, y: 726, w: 220, h: 44 },
+  reroll: { x: 338, y: 726, w: 180, h: 44 },
+  banish: { x: 530, y: 726, w: 180, h: 44 },
+  skip: { x: 722, y: 726, w: 220, h: 44 }
 }
 /** Between campaign waves 1 to 8: take the next wave as planned, or hot for a better draft after it. */
 const routeDue = () => !G.endless && G.wave + 1 >= TUNING.route.firstWave && G.wave + 1 <= 9
@@ -3493,7 +3524,15 @@ function updateDraft(dt) {
     }
     return
   }
-  if ((input.pressed('a') || pickPointer || tapIn(DRAFT_BTN.pick)) && d.cards.length) {
+  if (!d.cards.length) {
+    // Nothing left to deal: any of these just moves on.
+    if (input.pressed('a') || input.pressed('b') || tapIn(DRAFT_BTN.pick)) {
+      sfx.select()
+      afterDraft()
+    }
+    return
+  }
+  if (input.pressed('a') || pickPointer) {
     applyCard(d.cards[d.sel])
     sfx.select()
     afterDraft()
@@ -4725,12 +4764,14 @@ const fitsAt24 = (str, maxW) => {
 /** One draft card in rect r: a band with its kind and rarity, the icon, name, text, a red "But…" line, its family. */
 function drawCard(c, r, sel, appear) {
   const info = cardInfo(c)
-  const { x, w, h } = r
+  const { x, w } = r
+  const ext = sel ? DRAFT_EXT : 0
+  const h = r.h - ext
   const y = r.y + (1 - appear) * 60
   ctx.globalAlpha = appear
   const rc = info.band ?? RARITY[c.rarity].color
   const tint = info.band ? (sel ? 'rgba(48,14,24,0.97)' : 'rgba(30,8,16,0.94)') : sel ? 'rgba(18,22,48,0.97)' : 'rgba(8,10,26,0.94)'
-  panel(x, y, w, h, sel ? '#ffffff' : rc, tint, sel ? 4 : 2)
+  panel(x, y, w, r.h, sel ? '#ffffff' : rc, tint, sel ? 4 : 2)
   // Band: what kind of card it is, and its rarity (or how long a pact lasts) when there's room.
   ctx.fillStyle = rc
   ctx.fillRect(x, y, w, 42)
@@ -4800,31 +4841,33 @@ function drawCard(c, r, sel, appear) {
     const label = fitsAt24(long, w - 24) ? long : `◆ ${FAMILIES[f].name.slice(0, 3)}${tail}`
     text(label, x + w / 2, y + h - 20, fitSize(label, w - 24, 24), FAMILIES[f].color, 'center', 700)
   }
+  if (sel) drawCardPick(c, f, x, y + h, w, rc)
   ctx.globalAlpha = 1
 }
 
-/** The seven families along the bottom: how many cards of each you hold, the tiers reached, and what the selected card adds. */
-function drawFamilyStrip(y, focus, gain) {
-  const fams = Object.keys(FAMILIES)
-  const cw = 152
-  let x = BW / 2 - (fams.length * cw) / 2
-  for (const f of fams) {
+/** Under the selected card: what its family's next tier gives, then the band that picks it. */
+function drawCardPick(c, f, x, y, w, color) {
+  if (f) {
+    const F = FAMILIES[f]
     const have = G.famCount[f] || 0
-    const on = f === focus
-    ctx.globalAlpha = have || on ? 1 : 0.45
-    const label = `${FAMILIES[f].name.slice(0, 3)} ${have}${on && gain ? '+' + gain : ''}`
-    text(label, x + 12, y, 24, FAMILIES[f].color, 'left', 700)
-    for (let t = 0; t < 3; t++) {
-      ctx.fillStyle = t < syn(f) ? FAMILIES[f].color : 'rgba(255,255,255,0.18)'
-      ctx.fillRect(x + 12 + t * 14, y + 8, 10, 4)
-    }
-    if (on) {
-      ctx.fillStyle = FAMILIES[f].color
-      ctx.fillRect(x + 4, y - 22, 3, 34)
-    }
-    x += cw
+    const next = FAMILY_TIERS.findIndex((t) => t > have)
+    const unlock = next >= 0 && have + famGain(c) >= FAMILY_TIERS[next]
+    const line = next < 0 ? `${F.name} is maxed: every bonus is on` : unlock ? `★ Unlocks ${ROMAN[next + 1]}: ${F.bonus[next]}` : `At ${FAMILY_TIERS[next]}: ${F.bonus[next]}`
+    let lines = wrap(line, w - 28, 24, 600)
+    if (lines.length > 2) lines = [lines[0], lines[1].replace(/\s*\S*$/, '…')]
+    const ty = y + (lines.length === 1 ? 38 : 24)
+    lines.forEach((l, i) => text(l, x + w / 2, ty + i * 27, 24, unlock ? '#ffc93c' : '#c8d0e8', 'center', 600))
   }
-  ctx.globalAlpha = 1
+  const by = y + DRAFT_EXT - 34
+  ctx.fillStyle = color
+  ctx.fillRect(x + 4, by, w - 8, 30)
+  if (touchy()) {
+    const label = input.mode === 'mouse' ? 'CLICK TO PICK' : fitsAt24('TAP AGAIN TO PICK', w - 24) ? 'TAP AGAIN TO PICK' : 'TAP AGAIN'
+    text(label, x + w / 2, by + 24, 24, '#05060f')
+  } else {
+    const label = `${input.label('a').toUpperCase()}  ·  PICK`
+    text(label, x + w / 2, by + 24, fitSize(label, w - 24, 24), '#05060f')
+  }
 }
 
 const ROUTE_TEXT = {
@@ -4877,47 +4920,50 @@ function drawDraft() {
   const banked = G.pending ? `  ·  ${G.pending} more banked` : ''
   const sub = K.sub ?? (G.endless ? `Level ${G.level}${banked}` : `Sector ${G.sector}  ·  wave ${G.wave} cleared`)
   glowText(K.title, W / 2, 112, 52, K.color ?? sector().accent)
-  text(sub + touchText('  ·  tap a card, then tap it again', ''), W / 2, 152, 24, '#c8d0e8', 'center', 600)
+  text(sub, W / 2, 152, 24, '#c8d0e8', 'center', 600)
   const n = d.cards.length
   // The selected card last, so its raised edge draws over its neighbours.
   const order = d.cards.map((_, i) => i).sort((a, b) => (a === d.sel) - (b === d.sel))
   for (const i of order) drawCard(d.cards[i], draftCardRect(i, n, i === d.sel), i === d.sel, clamp(d.t * 4 - i * 0.3, 0, 1))
   if (!n) text('No upgrades left!', W / 2, 400, 32, '#ffffff')
-  // What the selected card does for its synergy family.
-  const sc = d.cards[d.sel]
-  const f = sc && cardFam(sc)
-  if (f) {
-    const have = G.famCount[f] || 0
-    const gain = famGain(sc)
-    const next = FAMILY_TIERS.findIndex((t) => t > have)
-    const line =
-      next < 0
-        ? `${FAMILIES[f].name} is maxed: all bonuses active`
-        : have + gain >= FAMILY_TIERS[next]
-          ? `★ Unlocks ${FAMILIES[f].name} ${ROMAN[next + 1]}: ${FAMILIES[f].bonus[next]}`
-          : `${FAMILIES[f].name} ${have}/${FAMILY_TIERS[next]}  ·  next: ${FAMILIES[f].bonus[next]}`
-    text(line, W / 2, 662, fitSize(line, W - 96, 24), FAMILIES[f].color, 'center', 700)
-  }
-  drawFamilyStrip(708, f, sc ? famGain(sc) : 0)
+  // The cards carry the family detail now; below them only the actions, quiet.
   if (touchy()) {
-    button(DRAFT_BTN.pick, n ? 'PICK' : 'CONTINUE', sector().accent)
-    button(DRAFT_BTN.reroll, `REROLL (${G.rerolls})`, G.rerolls ? '#d8ff3a' : '#55607a')
-    button(DRAFT_BTN.banish, `BANISH (${G.banishes})`, G.banishes ? '#ff5ce1' : '#55607a')
-    button(DRAFT_BTN.skip, 'SKIP  +1 REROLL', '#8fb3ff')
+    if (n) {
+      smallButton(DRAFT_BTN.reroll, 'Reroll', `${G.rerolls} left`, G.rerolls > 0)
+      smallButton(DRAFT_BTN.banish, 'Banish', `${G.banishes} left`, G.banishes > 0)
+      smallButton(DRAFT_BTN.skip, 'Skip', '+1 reroll', true)
+    } else button(DRAFT_BTN.pick, 'CONTINUE', sector().accent)
     drawPauseButton(DRAFT_PAUSE_BTN)
   } else
     drawPrompts(
       ctx,
       input,
-      [
-        [n ? 'a' : 'b', n ? 'Pick' : 'Continue'],
-        ['y', `Reroll (${G.rerolls})`],
-        ['x', `Banish (${G.banishes})`],
-        ...(n ? [['b', 'Skip: +1 reroll']] : []),
-        ['menu', 'Pause']
-      ],
+      n
+        ? [
+            ['y', `Reroll (${G.rerolls})`],
+            ['x', `Banish (${G.banishes})`],
+            ['b', 'Skip: +1 reroll'],
+            ['menu', 'Pause']
+          ]
+        : [
+            ['a', 'Continue'],
+            ['menu', 'Pause']
+          ],
       { y: 760, size: 22 * cfg.textScale, font: `600 ${Math.round(22 * cfg.textScale)}px ${FONT}` }
     )
+}
+
+/** A quiet draft action: grey outline, white name, its count in grey. */
+function smallButton(r, label, sub, on) {
+  const hover = input.mode === 'mouse' && inside(uiPointer(), r)
+  panel(r.x, r.y, r.w, r.h, hover ? '#ffffff' : '#3a4360', 'rgba(8,10,22,0.85)', 2)
+  ctx.font = `700 24px ${FONT}`
+  const lw = ctx.measureText(label + '  ').width
+  ctx.font = `600 24px ${FONT}`
+  const sw = ctx.measureText(sub).width
+  const x0 = r.x + r.w / 2 - (lw + sw) / 2
+  text(label, x0, r.y + r.h / 2 + 8, 24, on ? '#eef0f5' : '#55607a', 'left', 700)
+  text(sub, x0 + lw, r.y + r.h / 2 + 8, 24, '#8891a8', 'left', 600)
 }
 
 /** A menu.js menu drawn in the title's look: square neon panels, the focused one white with a ▶. */
@@ -4977,6 +5023,27 @@ const reachedFamilies = () =>
     .filter((f) => syn(f))
     .map((f) => `${FAMILIES[f].name} ${ROMAN[syn(f)]}`)
 
+/** The seven families, two to a row: how many cards of each you hold toward the next tier, and the tiers reached. Returns the y below it. */
+function drawFamilyGrid(x0, y0, w) {
+  const fams = Object.keys(FAMILIES)
+  const cw = (w - 16) / 2
+  fams.forEach((f, i) => {
+    const x = x0 + (i % 2) * (cw + 16)
+    const y = y0 + Math.floor(i / 2) * 40
+    const have = G.famCount[f] || 0
+    const next = FAMILY_TIERS.find((t) => t > have)
+    ctx.globalAlpha = have ? 1 : 0.45
+    text(FAMILIES[f].name, x, y, 24, FAMILIES[f].color, 'left', 700)
+    text(next ? `${have}/${next}` : `${have} MAX`, x + cw, y, 24, have ? '#eef0f5' : '#8891a8', 'right', 600)
+    for (let t = 0; t < 3; t++) {
+      ctx.fillStyle = t < syn(f) ? FAMILIES[f].color : 'rgba(255,255,255,0.18)'
+      ctx.fillRect(x + t * 16, y + 8, 12, 4)
+    }
+  })
+  ctx.globalAlpha = 1
+  return y0 + Math.ceil(fams.length / 2) * 40
+}
+
 function drawPause() {
   const W = BW
   const H = BH
@@ -4985,21 +5052,16 @@ function drawPause() {
   drawNeonMenu(pauseMenu)
   // The build: ship, families reached, then every weapon, passive and mod as a chip.
   const x = 660
-  const y = 250
+  const y = 230
   const w = 500
-  panel(x, y, w, 400, '#55607a', 'rgba(8,10,22,0.9)')
+  const h = 440
+  panel(x, y, w, h, '#55607a', 'rgba(8,10,22,0.9)')
   text('YOUR BUILD', x + 24, y + 40, 24, '#8891a8', 'left', 700)
   const P = G.P
   text(`${P.ship.name}  ·  ${P.hp}/${P.maxHp} HP${P.shield ? `  ·  ${P.shield} shield` : ''}`, x + 24, y + 78, 24, P.ship.glow, 'left', 700)
-  const fams = reachedFamilies()
-  let fy = y + 112
-  if (fams.length) {
-    for (const l of wrap(fams.join('  ·  '), w - 48, 24, 700).slice(0, 2)) {
-      text(l, x + 24, fy, 24, '#ffe866', 'left', 700)
-      fy += 30
-    }
-  }
-  drawChips(buildChips(), x + 24, fy - 6, w - 48, 6)
+  const fy = drawFamilyGrid(x + 24, y + 122, w - 48)
+  const rows = Math.max(1, Math.floor((y + h - 12 - fy) / 48))
+  drawChips(buildChips(), x + 24, fy, w - 48, rows)
   if (input.mode === 'touch') text('Tap Resume to keep playing', W / 2, H - 40, 24, '#eef0f5', 'center', 600)
   else drawPrompts(ctx, input, [['a', 'Select'], ['b', 'Resume']], { y: H - 40, size: 22 * cfg.textScale, font: `600 ${Math.round(22 * cfg.textScale)}px ${FONT}` })
 }
@@ -5308,6 +5370,8 @@ if (location.search.includes('debug')) {
     spawnElite,
     spawnEnemy,
     damage,
+    gravityPull,
+    fx,
     BB,
     bossBox: G_bossBox,
     get titleShip() {

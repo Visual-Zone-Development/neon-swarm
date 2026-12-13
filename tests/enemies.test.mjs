@@ -231,3 +231,38 @@ test('no more than two pairs of pylons are alive at once', async () => {
   assert.deepEqual(errors, [])
   await context.close()
 })
+
+test('Gravity Rounds slides nearby enemies toward a hit over several frames, with a ring closing in', async () => {
+  const { context, page, errors } = await open()
+  await quietRun(page)
+  const t = await spawnAt(page, 'carapace', 250, 0, { speed: 0 })
+  const n = await spawnAt(page, 'carapace', 250, -110, { speed: 0 })
+  await page.waitForTimeout(100) // into the enemy grid that nearby lookups use
+  const steps = await page.evaluate(
+    ({ t, n }) =>
+      new Promise((done) => {
+        const ns = window.__ns
+        const T = ns.G.enemies[t]
+        const N = ns.G.enemies[n]
+        const ys = [N.y]
+        ns.gravityPull(T, T.x, T.y)
+        const rings = ns.fx.rings.filter((r) => r.to != null).map((r) => ({ r: r.r, to: r.to }))
+        const tick = () => {
+          ys.push(N.y)
+          if (ys.length < 40) requestAnimationFrame(tick)
+          else done({ ys, rings, pull: window.__game.TUNING.mods.gravity.pull })
+        }
+        requestAnimationFrame(tick)
+      }),
+    { t, n }
+  )
+  const moves = steps.ys.slice(1).map((y, i) => y - steps.ys[i])
+  const total = steps.ys.at(-1) - steps.ys[0]
+  assert.ok(total > steps.pull * 0.8 && total < steps.pull * 1.2, `moved ${total}px toward the hit`)
+  assert.ok(Math.max(...moves) < steps.pull / 2, `no single jump: ${moves.map((m) => m.toFixed(1))}`)
+  assert.ok(moves.filter((m) => m > 0.5).length >= 4, 'the slide lasts several frames')
+  assert.equal(steps.rings.length, 1, 'one ring closes in on the hit')
+  assert.ok(steps.rings[0].r > steps.rings[0].to, 'the ring starts wide and shrinks')
+  assert.deepEqual(errors, [])
+  await context.close()
+})

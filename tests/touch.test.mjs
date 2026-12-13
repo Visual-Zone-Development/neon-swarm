@@ -253,7 +253,11 @@ test('picks a draft card with a second finger while the first is still down', as
     window.__ns.openDraft()
   })
   await page.waitForTimeout(600) // past the draft's input lock
-  const pick = await toPageUi(page, ...middle(await page.evaluate(() => window.__game.draftButtons.pick)))
+  // The selected card is the pick button: the second finger taps the band at its foot.
+  const pick = await page.evaluate(() => {
+    const r = window.__game.draftCardRect(1, 3, true)
+    return [r.x + r.w / 2, r.y + r.h - 16]
+  }).then((xy) => toPageUi(page, ...xy))
   await touch('touchStart', [[thumb.x, thumb.y, 0], [pick.x, pick.y, 1]])
   await page.waitForTimeout(80)
   await touch('touchEnd', [[pick.x, pick.y, 1]])

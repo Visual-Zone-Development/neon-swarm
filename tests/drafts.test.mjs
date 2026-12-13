@@ -300,3 +300,71 @@ test('a pact pays nothing if the ship dies before it runs out', async () => {
   assert.deepEqual(errors, [])
   await context.close()
 })
+
+/** Tap the middle of a rect given in the draft's menu-box coordinates, or a point inside it. */
+async function tapRect(page, r, at = { x: 0.5, y: 0.5 }) {
+  const p = await page.evaluate(
+    ({ r, at }) => {
+      const v = window.__game.view
+      const b = document.getElementById('game').getBoundingClientRect()
+      return { x: b.left + ((r.x + r.w * at.x + v.x) / v.w) * b.width, y: b.top + ((r.y + r.h * at.y + v.y) / v.h) * b.height }
+    },
+    { r, at }
+  )
+  await page.touchscreen.tap(p.x, p.y)
+}
+
+test('tapping the band at the foot of the selected card picks it, with no separate PICK button', async () => {
+  const { context, page, errors } = await open(TABLET)
+  await startRun(page)
+  const id = await page.evaluate(() => {
+    window.__ns.G.drafted = 1
+    window.__ns.openDraft()
+    const d = window.__ns.G.draft
+    return d.cards[d.sel].id
+  })
+  await pastLock(page)
+  const r = await page.evaluate(() => window.__game.draftCardRect(window.__ns.G.draft.sel, window.__ns.G.draft.cards.length, true))
+  await tapRect(page, { x: r.x, y: r.y + r.h - 16, w: r.w, h: 1 })
+  await page.waitForFunction(() => !window.__ns.G.draft || window.__ns.G.draft.route, null, { timeout: 2000 }) // played on, or the route choice
+  const owned = await page.evaluate(() => {
+    const P = window.__ns.G.P
+    return [...P.mods, ...P.weapons.map((w) => w.id), ...P.passives.map((p) => p.id), ...P.statPicks]
+  })
+  assert.ok(owned.includes(id), `${id} in ${owned}`)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('the Reroll button deals new cards with a tap and spends a reroll', async () => {
+  const { context, page, errors } = await open(TABLET)
+  await startRun(page)
+  const before = await page.evaluate(() => {
+    window.__ns.G.rerolls = 2
+    window.__ns.G.drafted = 1
+    window.__ns.openDraft()
+    return window.__ns.G.draft.cards
+  })
+  await pastLock(page)
+  await tapRect(page, await page.evaluate(() => window.__game.draftButtons.reroll))
+  await page.waitForFunction(() => window.__ns.G.rerolls === 1, null, { timeout: 2000 })
+  assert.notDeepEqual(await page.evaluate(() => window.__ns.G.draft.cards), before)
+  assert.equal(await screen(page), 'draft')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test('a draft with no cards left moves on with Continue', async () => {
+  const { context, page, errors } = await open(TABLET)
+  await startRun(page)
+  await page.evaluate(() => {
+    window.__ns.G.drafted = 1
+    window.__ns.openDraft()
+    window.__ns.G.draft.cards = []
+  })
+  await pastLock(page)
+  await tapRect(page, await page.evaluate(() => window.__game.draftButtons.pick))
+  await page.waitForFunction(() => !window.__ns.G.draft || window.__ns.G.draft.route, null, { timeout: 2000 }) // played on, or the route choice
+  assert.deepEqual(errors, [])
+  await context.close()
+})

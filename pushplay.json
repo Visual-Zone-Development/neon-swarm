@@ -3,7 +3,7 @@
   "id": "neon-swarm",
   "name": "Neon Swarm",
   "description": "A twin-stick neon roguelite in the style of Geometry Wars. Pick one of three very different ships, draft upgrades and mods that combine into powerful synergies, and blast through three sectors and their bosses, or survive Endless in one huge arena. Relaxed difficulty and auto-fire make it easy to pick up.",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "entry": {
     "web": "index.html"
   },
@@ -35,6 +35,7 @@
     "1.20.0": "A sharper upgrade screen with an icon on every card, 12 new mods and 5 fusions for pairs of mods you own. Between waves, pick a hot wave for a rare draft; elites drop a core worth a bonus draft; skipping a draft now pays a reroll and points. Pause and results show your whole build.",
     "1.21.0": "New risks for bigger rewards. In Endless, the Surge card trades an upgrade now for a better draft after 45 tough seconds, and beacons appear in the arena: hold the ring while the swarm closes in for a bonus draft. In both modes, pact cards cost you something for a few seconds, then pay off big.",
     "1.22.0": "A smaller, sharper line-up. Three ships now, Interceptor, Bombard and Warden, so every card can be balanced for them. Mods that only repeated another card are gone, and so are Chaos Pact, the Surge card and the Swarm Pact: Endless drafts are back to three cards. Comet now pairs Afterimage with Graze Engine, and Jackpot pairs High Stakes with Overclock. If you last flew a ship that's gone, you start on the Interceptor.",
-    "1.23.0": "Three new enemies that make your upgrades count. The Hermit shuts its shell when you aim at it, so hit it with turrets, drones or shots from behind. Pylons come in pairs joined by a beam, and one rebuilds the other unless you kill both. The Carapace shrugs off small hits until big ones break its plates. Elites also turn up more often: on waves 3, 5 and 7, and two at once on waves 8 and 9."
+    "1.23.0": "Three new enemies that make your upgrades count. The Hermit shuts its shell when you aim at it, so hit it with turrets, drones or shots from behind. Pylons come in pairs joined by a beam, and one rebuilds the other unless you kill both. The Carapace shrugs off small hits until big ones break its plates. Elites also turn up more often: on waves 3, 5 and 7, and two at once on waves 8 and 9.",
+    "1.24.0": "A calmer upgrade screen: the card you have selected now says what its family gives next and is the button you pick it with, and the rest is one small row. Every family's count is on the pause screen. Gravity Rounds now draws enemies in smoothly, with a ring closing on the hit, instead of jerking them."
   }
 }
