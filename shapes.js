@@ -154,6 +154,48 @@ export const SHAPES = {
       g.stroke()
     }
   },
+  // 1.23 mid-weight enemies.
+  // Hermit: a shell in two halves round a core; shut, the halves close into a ring with a seam.
+  hermit: {
+    r: 20,
+    color: '#ff4fd8',
+    draw(g, r) {
+      g.beginPath()
+      g.arc(0, 0, r, -2.4, -0.74)
+      g.stroke()
+      g.beginPath()
+      g.arc(0, 0, r, 0.74, 2.4)
+      g.stroke()
+      g.beginPath()
+      g.arc(0, 0, r * 0.38, 0, TAU)
+      g.stroke()
+    }
+  },
+  hermit_shut: {
+    r: 20,
+    color: '#ff4fd8',
+    draw(g, r) {
+      g.beginPath()
+      g.arc(0, 0, r, 0, TAU)
+      g.stroke()
+      g.beginPath()
+      g.moveTo(-r, 0)
+      g.lineTo(r, 0)
+      g.stroke()
+    }
+  },
+  // Pylon: a pentagon post with a bright node; the beam between a pair is drawn live.
+  pylon: {
+    r: 17,
+    color: '#4dfff3',
+    draw(g, r) {
+      poly(g, 5, r, -Math.PI / 2)
+      g.stroke()
+      g.beginPath()
+      g.arc(0, 0, r * 0.3, 0, TAU)
+      g.stroke()
+    }
+  },
   geom: {
     r: 6,
     color: '#d8ff3a',
@@ -301,6 +343,29 @@ const SHIP_DRAW = {
     g.stroke()
   }
 }
+// Carapace: a gold core inside four silver plates; carapace_N has N plates left.
+function carapaceDraw(n) {
+  return (g, r, core) => {
+    const c0 = g.strokeStyle
+    const s0 = g.shadowColor
+    const w0 = g.lineWidth
+    g.lineWidth = core ? 2 : 6
+    for (let i = 0; i < n; i++) {
+      g.beginPath()
+      g.arc(0, 0, r, i * (TAU / 4) + 0.14, (i + 1) * (TAU / 4) - 0.14)
+      g.stroke()
+    }
+    g.lineWidth = w0
+    // The core is gold, except in the white hit-flash sprite.
+    if (!core && c0 !== '#ffffff') g.strokeStyle = g.shadowColor = '#ffc93c'
+    poly(g, 4, r * 0.42)
+    g.stroke()
+    g.strokeStyle = c0
+    g.shadowColor = s0
+  }
+}
+SHAPES.carapace = { r: 24, color: '#dfe7ff', draw: carapaceDraw(4) }
+for (let n = 0; n < 4; n++) SHAPES['carapace_' + n] = { r: 24, color: '#dfe7ff', draw: carapaceDraw(n) }
 for (const s of SHIPS) SHAPES['ship-' + s.id] = { r: 16, color: s.glow, core: s.color, draw: SHIP_DRAW[s.id] ?? shipDraw }
 SHAPES.turret = {
   r: 11,

@@ -11,7 +11,7 @@ Plays with a controller, keyboard, mouse or touch (tablets included), or with a 
 
 ## Test
 
-`node --test tests/*.test.mjs` runs the tests in Playwright's Chromium: `drafts.test.mjs` (drafts, mods, fusions, beacons and pacts), `ships.test.mjs` (the three ships, an old save on a removed ship, no removed card offered), `touch.test.mjs` (touch-only play on a tablet), `screens.test.mjs` (every screen shape) and `phone.test.mjs` (a phone as the controller: the Phone controller entry in Settings and its screen, the full-controller layout with play and menu labels, moving, aiming and bombing, Y opening a banked upgrade, Start pausing, and opening a banked upgrade from the pause menu) (Playwright isn't a dependency of the game; it must be installed where Node can `require` it).
+`node --test tests/*.test.mjs` runs the tests in Playwright's Chromium: `drafts.test.mjs` (drafts, mods, fusions, beacons and pacts), `ships.test.mjs` (the three ships, an old save on a removed ship, no removed card offered), `enemies.test.mjs` (the Hermit, Pylons and Carapace, and when elites come), `touch.test.mjs` (touch-only play on a tablet), `screens.test.mjs` (every screen shape) and `phone.test.mjs` (a phone as the controller: the Phone controller entry in Settings and its screen, the full-controller layout with play and menu labels, moving, aiming and bombing, Y opening a banked upgrade, Start pausing, and opening a banked upgrade from the pause menu) (Playwright isn't a dependency of the game; it must be installed where Node can `require` it).
 
 ## Rights
 

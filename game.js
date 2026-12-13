@@ -53,6 +53,19 @@ const TUNING = {
   // ring (r) charges it in `fill` s while the swarm grows (density); outside it drains in `drain` s. It leaves
   // after `life` s spent outside it. Full: a banked rare-or-better draft.
   beacon: { first: 70, every: 80, life: 40, r: 150, fill: 6, drain: 10, density: 1.5, minDist: 450, maxDist: 800 },
+  // Mid-weight enemies (1.23). Hermit: shut (bullets glance off) while the ship's aim is within shutArc rad
+  // of it; open, it fires a fan every fireGap s, never sooner than openDelay s after opening. Pylons: a pair
+  // dist px apart turning spin rad/s round a middle that keeps about `hold` px from the ship, so only the
+  // turning beam threatens it; the beam hurts; a dead one is rebuilt by its mate after `rebuild` s. At most
+  // maxPairs pairs are alive at once. Carapace: a hit under breakAt deals `chip` of its
+  // damage, a bigger hit knocks a plate off; with no plates every hit counts in full.
+  mid: {
+    hermit: { shutArc: 0.52, shutSpeed: 8, fan: 5, spread: 0.2, fireGap: 2, openDelay: 0.6, bulletSpeed: 250 },
+    pylon: { dist: [300, 450], spin: 0.35, drift: 38, hold: 220, rebuild: 3, beamW: 8, maxPairs: 2 },
+    carapace: { plates: 4, breakAt: 3, chip: 1 / 3 }
+  },
+  // Campaign elites: how many join each wave of a sector (two are of different kinds where they can be).
+  elites: { 3: 1, 5: 1, 7: 1, 8: 2, 9: 2 },
   // Pacts (both modes): the chance that a normal draft offers one, in place of its last card.
   pact: { chance: 0.3, overheatRate: 0.7 },
   // Ship abilities (LT). cd = cooldown in seconds, t = how long it lasts.
@@ -98,7 +111,7 @@ const TUNING = {
     xpAdd: 8, // ...plus this many geoms
     supplyEvery: 5, // every 5th upgrade you take is followed by a bonus Supply Drop draft
     eliteFirst: 40, // seconds until the first elite
-    eliteGap: 50, // seconds between elite waves at threat 1...
+    eliteGap: 40, // seconds between elite waves at threat 1...
     eliteGapPerTier: 6, // ...minus this per threat level...
     eliteMinGap: 22, // ...but never less than this
     eliteMax: 4, // most elites alive at once
@@ -188,6 +201,15 @@ const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.rando
 const rint = (a, b) => Math.floor(rand(a, b + 1))
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
+/** A shuffled copy of arr. */
+function shuffle(arr) {
+  const out = [...arr]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
 function angDiff(a, b) {
   let d = (b - a) % TAU
   if (d > Math.PI) d -= TAU
@@ -695,6 +717,7 @@ function newRun(shipIdx, endless = false) {
     synHp: 0,
     synNote: null,
     tier: 0,
+    seen: new Set(), // mid-weight enemies met this run (their first sighting shows a note)
     level: 1,
     xp: 0,
     xpNext: TUNING.endless.xpStart,
@@ -930,7 +953,10 @@ const ENEMIES = {
   lancer: { cost: 3, from: 4, w: 1.4, group: [2, 5] },
   tank: { cost: 5, from: 5, w: 1, group: [1, 3] },
   well: { cost: 7, from: 6, w: 0.5, group: [1, 1] },
-  spawner: { cost: 8, from: 7, w: 0.5, group: [1, 1] }
+  spawner: { cost: 8, from: 7, w: 0.5, group: [1, 1] },
+  hermit: { cost: 4, from: 4, w: 1.1, group: [2, 3] },
+  pylon: { cost: 6, from: 6, w: 0.7, group: [1, 1] }, // a group of pylons is a count of pairs
+  carapace: { cost: 6, from: 8, w: 0.8, group: [1, 2] }
 }
 const BASE = {
   wanderer: { r: 16, hp: 1, score: 25, geoms: 1, speed: 100 },
@@ -942,7 +968,10 @@ const BASE = {
   lancer: { r: 15, hp: 3, score: 120, geoms: 2, speed: 150 },
   tank: { r: 22, hp: 12, score: 200, geoms: 3, speed: 70 },
   well: { r: 22, hp: 18, score: 300, geoms: 5, speed: 0 },
-  spawner: { r: 24, hp: 14, score: 250, geoms: 4, speed: 40 }
+  spawner: { r: 24, hp: 14, score: 250, geoms: 4, speed: 40 },
+  hermit: { r: 20, hp: 16, score: 200, geoms: 3, speed: 70 },
+  pylon: { r: 17, hp: 10, score: 150, geoms: 2, speed: 0 },
+  carapace: { r: 24, hp: 24, score: 300, geoms: 4, speed: 95 }
 }
 
 // ---------- synergies ----------
@@ -1044,6 +1073,8 @@ function spawnEnemy(type, x, y, o = {}) {
   }
   e.maxHp = e.hp
   if (type === 'tank') e.shield = e.hp * 0.8
+  if (type === 'hermit') Object.assign(e, { shut: 0, fireCd: rand(1, 2) })
+  if (type === 'carapace') e.plates = TUNING.mid.carapace.plates
   if (type === 'well') Object.assign(e, { active: false, absorbed: 0, crit: 0 })
   if (type === 'snake') {
     e.segs = []
@@ -1068,20 +1099,21 @@ function planWave() {
   const groups = []
   let wellsN = 0
   let spawners = 0
+  let pylons = 0
   while (budget > 0) {
-    let [type, info] = weighted(avail, ([k, v]) => v.w * ((k === 'well' && wellsN >= 2) || (k === 'spawner' && spawners >= 2) ? 0 : 1))
+    let [type, info] = weighted(avail, ([k, v]) => v.w * ((k === 'well' && wellsN >= 2) || (k === 'spawner' && spawners >= 2) || (k === 'pylon' && pylons >= 1) ? 0 : 1))
     if (groups.length === 0 && info.cost > 2) [type, info] = ['wanderer', ENEMIES.wanderer]
     const count = Math.max(1, Math.min(rint(info.group[0], info.group[1]) + (G.sector - 1), Math.ceil(budget / info.cost)))
     if (type === 'well') wellsN++
     if (type === 'spawner') spawners++
+    if (type === 'pylon') pylons++
     groups.push({ type, count, pattern: groups.length === 0 && G.wave === 1 ? 'ring' : pick(['corners', 'ring', 'edge', 'random']) })
     budget -= count * info.cost
   }
-  // Elites join waves 3, 6 and 8 of every sector, mid-wave.
-  if ([3, 6, 8].includes(G.wave)) {
-    const kinds = Object.keys(ELITES).filter((k) => ELITES[k].from <= gw)
-    if (kinds.length) groups.splice(Math.floor(groups.length / 2), 0, { elite: pick(kinds) })
-  }
+  // Elites join waves 3, 5 and 7 of every sector, and two at once waves 8 and 9, spread through the wave.
+  const eliteN = TUNING.elites[G.wave] ?? 0
+  const kinds = shuffle(Object.keys(ELITES).filter((k) => ELITES[k].from <= gw))
+  if (kinds.length) for (let i = 0; i < eliteN; i++) groups.splice(Math.floor((groups.length * (i + 1)) / (eliteN + 1)), 0, { elite: kinds[i % kinds.length] })
   // A hot wave (picked between waves) brings one more elite, early on.
   if (G.hot) {
     let kinds = Object.keys(ELITES).filter((k) => ELITES[k].from <= gw)
@@ -1095,6 +1127,12 @@ function spawnGroup(g) {
   if (g.boss) return spawnBoss()
   if (g.elite) return spawnElite(g.elite)
   const P = G.P
+  // The first time a run meets a mid-weight enemy, a note says how to beat it.
+  const note = MID_NOTES[g.type]
+  if (note && !G.seen.has(g.type)) {
+    G.seen.add(g.type)
+    G.synNote = { ...note, t: 4 }
+  }
   const edge = rint(0, 3)
   // Spawn area: the whole arena, or in Endless the visible screen plus a margin.
   const m = TUNING.endless.spawnMargin
@@ -1131,8 +1169,68 @@ function spawnGroup(g) {
       x = rand(L + 50, R - 50)
       y = rand(T + 50, B - 50)
     }
-    spawnEnemy(g.type, x, y)
+    if (g.type !== 'pylon') spawnEnemy(g.type, x, y)
+    else if (pylonPairs() < TUNING.mid.pylon.maxPairs) spawnPylons(x, y)
   }
+}
+const MID_NOTES = {
+  hermit: { text: 'HERMIT', sub: 'Shuts its shell when you aim at it: hit it while it looks away', color: '#ff4fd8' },
+  pylon: { text: 'PYLONS', sub: 'Mind the beam. Kill both, or the other rebuilds it', color: '#4dfff3' },
+  carapace: { text: 'CARAPACE', sub: 'Small hits chip it. Big hits break its plates', color: '#dfe7ff' }
+}
+/** How many pairs of pylons have a pylon alive. */
+const pylonPairs = () => new Set(G.enemies.filter((e) => e.type === 'pylon' && !e.dead).map((e) => e.pair)).size
+/** A pair of pylons round (x, y), joined by a beam. */
+function spawnPylons(x, y) {
+  const C = TUNING.mid.pylon
+  const pair = { x, y, ang: rand(TAU), half: rand(C.dist[0], C.dist[1]) / 2, dir: Math.random() < 0.5 ? 1 : -1, members: [], rebuild: 0, tick: -1 }
+  clampPair(pair)
+  for (let i = 0; i < 2; i++) pair.members.push(Object.assign(spawnEnemy('pylon', ...pylonSpot(pair, i)), { pair, slot: i, fixed: true }))
+  return pair
+}
+const pylonSpot = (p, i) => [p.x + Math.cos(p.ang + i * Math.PI) * p.half, p.y + Math.sin(p.ang + i * Math.PI) * p.half]
+/** Keeps both ends of a pair inside the arena whichever way it turns. */
+function clampPair(p) {
+  const m = p.half + 30
+  p.x = R - L > 2 * m ? clamp(p.x, L + m, R - m) : (L + R) / 2
+  p.y = B - T > 2 * m ? clamp(p.y, T + m, B - m) : (T + B) / 2
+}
+/** Once a frame per pair: turn, drift toward the ship, and rebuild a dead pylon while its mate lives. */
+function updatePylonPair(p, dt, sm) {
+  const C = TUNING.mid.pylon
+  const P = G.P
+  p.ang += C.spin * p.dir * dt * sm
+  const dx = P.x - p.x
+  const dy = P.y - p.y
+  const d = Math.hypot(dx, dy) || 1
+  // Close in to about `hold` px, and back off if the ship comes nearer than that.
+  const way = d > C.hold + 40 ? 1 : d < C.hold - 40 ? -1 : 0
+  if (P.alive && way) {
+    p.x += (dx / d) * C.drift * way * dt * sm
+    p.y += (dy / d) * C.drift * way * dt * sm
+  }
+  clampPair(p)
+  const gone = p.members.findIndex((m) => m.dead)
+  if (gone < 0) return
+  if (!p.rebuilding) {
+    p.rebuilding = true
+    p.rebuild = C.rebuild
+  }
+  p.rebuild -= dt
+  if (p.rebuild > 0) return
+  p.rebuilding = false
+  const [x, y] = pylonSpot(p, gone)
+  p.members[gone] = Object.assign(spawnEnemy('pylon', x, y, { spawnT: 0.4 }), { pair: p, slot: gone, fixed: true })
+  ring(x, y, 70, '#4dfff3', 0.4, 4)
+  sfx.shield()
+}
+/** Knock one of a Carapace's plates off. */
+function shedPlate(e) {
+  e.plates--
+  spray(e.x, e.y, rand(TAU), 0.6, '#dfe7ff', 10, 340, 0.5)
+  ring(e.x, e.y, e.r + 16, '#dfe7ff', 0.25, 4)
+  sfx.deflect()
+  shake(2)
 }
 
 function startWave(n) {
@@ -1187,7 +1285,8 @@ function endlessGroup(room) {
     if (e.type === 'spawner') spawners++
   }
   const avail = Object.entries(ENEMIES).filter(([, v]) => v.from <= gw)
-  const [type, info] = weighted(avail, ([k, v]) => v.w * ((k === 'well' && wellsN >= 2) || (k === 'spawner' && spawners >= 2) ? 0 : 1))
+  const pairsFull = pylonPairs() >= TUNING.mid.pylon.maxPairs
+  const [type, info] = weighted(avail, ([k, v]) => v.w * ((k === 'well' && wellsN >= 2) || (k === 'spawner' && spawners >= 2) || (k === 'pylon' && pairsFull) ? 0 : 1))
   const count = clamp(rint(info.group[0], info.group[1]) + Math.floor(gw / 10), 1, Math.max(1, Math.ceil(room)))
   return { type, count, pattern: pick(['corners', 'ring', 'edge', 'random']) }
 }
@@ -1254,6 +1353,7 @@ function aliveCount() {
 
 function updateEnemies(dt) {
   const P = G.P
+  G.enemyTick = (G.enemyTick ?? 0) + 1
   for (const e of G.enemies) {
     if (e.dead) continue
     if (e.spawnT > 0) {
@@ -1361,6 +1461,37 @@ function updateEnemies(dt) {
         e.vy = Math.sin(e.angle) * e.speed
         break
       }
+      case 'hermit': {
+        // Drifts in, its open side toward the ship. Shut while aimed at; open, it fires a fan.
+        const H = TUNING.mid.hermit
+        e.vx += (tx * e.speed - e.vx) * Math.min(1, dt * 2)
+        e.vy += (ty * e.speed - e.vy) * Math.min(1, dt * 2)
+        e.angle = Math.atan2(ty, tx)
+        const aimed = P.alive && P.firing && Math.abs(angDiff(P.aim, Math.atan2(e.y - P.y, e.x - P.x))) < H.shutArc
+        const was = e.shut > 0.5
+        e.shut = clamp(e.shut + (aimed ? 1 : -1) * dt * H.shutSpeed, 0, 1)
+        if (was && e.shut <= 0.5) e.fireCd = Math.max(e.fireCd, H.openDelay)
+        if (e.shut <= 0.5 && (e.fireCd -= dt) <= 0 && P.alive) {
+          e.fireCd = H.fireGap
+          for (let i = 0; i < H.fan; i++) eshoot(e.x, e.y, e.angle + (i - (H.fan - 1) / 2) * H.spread, H.bulletSpeed + G.sector * 20)
+        }
+        break
+      }
+      case 'pylon': {
+        const p = e.pair
+        if (p.tick !== G.enemyTick) {
+          p.tick = G.enemyTick
+          updatePylonPair(p, dt, sm)
+        }
+        ;[e.x, e.y] = pylonSpot(p, e.slot)
+        e.angle += dt * 1.5
+        break
+      }
+      case 'carapace':
+        e.vx += (tx * e.speed - e.vx) * Math.min(1, dt * 2)
+        e.vy += (ty * e.speed - e.vy) * Math.min(1, dt * 2)
+        e.angle += dt * 0.7
+        break
       case 'well':
         e.vx = e.vy = 0
         e.angle += dt * (e.active ? 1 : 0.3)
@@ -1422,7 +1553,7 @@ function updateEnemies(dt) {
   // Gentle separation so swarms don't collapse into one blob.
   buildHash()
   for (const e of G.enemies) {
-    if (e.dead || e.spawnT > 0 || e.boss || e.bossPart || e.type === 'well') continue
+    if (e.dead || e.spawnT > 0 || e.boss || e.bossPart || e.type === 'well' || e.fixed) continue
     forNear(e.x, e.y, e.r, (o) => {
       if (o === e || o.boss || o.bossPart || o.type === 'well') return false
       const dx = e.x - o.x
@@ -2028,6 +2159,10 @@ function damage(e, amt, canCrit = true) {
     spray(e.x, e.y, rand(TAU), Math.PI, '#ffe866', 5, 260, 0.3)
   }
   if (e.type === 'well' && !e.active) activateWell(e)
+  if (e.type === 'carapace' && e.plates > 0) {
+    if (d >= TUNING.mid.carapace.breakAt) shedPlate(e)
+    else d *= TUNING.mid.carapace.chip
+  }
   e.hp -= d
   e.hitFlash = 0.05
   if (G.P.mods.has('frost')) e.slow = 1
@@ -2473,6 +2608,7 @@ function updatePlayer(dt) {
       aiming = true
     }
   }
+  P.firing = aiming && P.weapons.length > 0
   const face = aiming ? P.aim : P.moving ? Math.atan2(P.vy, P.vx) : P.angle
   P.angle += angDiff(P.angle, face) * Math.min(1, dt * 20)
   if (P.inv > 0) P.inv -= dt
@@ -2656,6 +2792,13 @@ function updateBullets(dt) {
         sfx.deflect()
         return true
       }
+      if (e.type === 'hermit' && e.shut > 0.5) {
+        // The shut shell: every bullet glances off.
+        b.dead = true
+        spray(b.x, b.y, Math.atan2(b.y - e.y, b.x - e.x), 0.6, '#ff4fd8', 4, 260, 0.3)
+        sfx.deflect()
+        return true
+      }
       if (e.type === 'tank' && e.shield > 0 && Math.abs(angDiff(e.angle, Math.atan2(b.y - e.y, b.x - e.x))) < 0.85) {
         // The frontal shield soaks hits until it shatters.
         e.shield -= b.dmg * dmgMul()
@@ -2788,6 +2931,9 @@ function updateContacts() {
     return false
   })
   if (P.inv <= 0 && segOwners.length && segHit(P.x, P.y, P.r * 0.6)) hurtPlayer()
+  // A pylon beam hurts to touch.
+  const bw = TUNING.mid.pylon.beamW / 2 + P.r * 0.55
+  for (const [a, b] of pylonBeams()) if (P.inv <= 0 && segDist2(P.x, P.y, a.x, a.y, b.x, b.y) < bw * bw) hurtPlayer()
   for (const w of wells) if (P.inv <= 0 && Math.hypot(w.x - P.x, w.y - P.y) < w.r * 0.8 + P.r * 0.6) hurtPlayer()
 }
 
@@ -3976,6 +4122,55 @@ function drawEye(e, alpha) {
   ctx.globalAlpha = 1
 }
 
+/** Each pair of pylons with both alive and in play: the ends of its beam. */
+function pylonBeams() {
+  const out = []
+  for (const e of G.enemies) {
+    if (e.type !== 'pylon' || e.slot !== 0 || e.dead || e.spawnT > 0) continue
+    const m = e.pair.members[1]
+    if (!m.dead && m.spawnT <= 0) out.push([e, m])
+  }
+  return out
+}
+/** Pylon beams, and a pylon being rebuilt: a dashed line to where it will be and a ring filling up. */
+function drawPylonBeams() {
+  const C = TUNING.mid.pylon
+  worldT()
+  ctx.globalCompositeOperation = 'lighter'
+  const flick = 0.85 + Math.random() * 0.15
+  for (const [a, b] of pylonBeams()) {
+    for (const [w, c, al] of [[C.beamW * 2.4, '#ffb020', 0.22], [C.beamW, '#ffb020', 0.75], [C.beamW * 0.3, '#ffffff', 0.9]]) {
+      ctx.strokeStyle = c
+      ctx.globalAlpha = al * flick
+      ctx.lineWidth = w
+      ctx.beginPath()
+      ctx.moveTo(a.x, a.y)
+      ctx.lineTo(b.x, b.y)
+      ctx.stroke()
+    }
+  }
+  ctx.globalAlpha = 0.7
+  ctx.lineWidth = 3
+  ctx.strokeStyle = '#8891a8'
+  for (const e of G.enemies) {
+    const p = e.pair
+    if (e.type !== 'pylon' || e.dead || !p?.rebuilding) continue
+    const gone = p.members.findIndex((m) => m.dead)
+    if (gone < 0) continue
+    const [x, y] = pylonSpot(p, gone)
+    ctx.setLineDash([10, 10])
+    ctx.beginPath()
+    ctx.moveTo(e.x, e.y)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.beginPath()
+    ctx.arc(x, y, 22, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - p.rebuild / C.rebuild))
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+}
 function drawEnemy(e) {
   if (e.spawnT > 0) {
     const k = clamp(e.spawnT / 0.75, 0, 1)
@@ -4005,7 +4200,8 @@ function drawEnemy(e) {
   let scale = 1
   if (e.type === 'seeker') scale = 1 + Math.sin(e.t * 8) * 0.12
   if (e.type === 'hexcore') scale = 1 + Math.sin(e.t * 3) * 0.03
-  blit(sprite(e.type, e.hitFlash > 0 && (!(e.boss || e.bossPart) || Math.floor(e.t * 30) % 3 === 0)), e.x, e.y, e.angle, scale)
+  const key = e.type === 'hermit' && e.shut > 0.5 ? 'hermit_shut' : e.type === 'carapace' && e.plates < 4 ? 'carapace_' + e.plates : e.type
+  blit(sprite(key, e.hitFlash > 0 && (!(e.boss || e.bossPart) || Math.floor(e.t * 30) % 3 === 0)), e.x, e.y, e.angle, scale)
   if (e.type === 'tank' && e.shield > 0) {
     worldT()
     ctx.globalCompositeOperation = 'lighter'
@@ -4081,6 +4277,7 @@ function drawWorld() {
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
   }
+  drawPylonBeams()
   for (const e of G.enemies) if (!e.dead) drawEnemy(e)
   for (const e of G.enemies) if (!e.dead && e.elite) drawEliteOverlay(e)
   // Frostbite: frozen enemies get an icy ring.
@@ -5106,6 +5303,8 @@ if (location.search.includes('debug')) {
     applyCard,
     dealCards,
     spawnBeacon,
+    spawnPylons,
+    spawnGroup,
     spawnElite,
     spawnEnemy,
     damage,
