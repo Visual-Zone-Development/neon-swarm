@@ -112,6 +112,15 @@ export function draw(ctx, W, H, cover, px) {
   const fy = cover ? H * 0.7 : H * 0.47
   ctx.fillStyle = sc.bg
   ctx.fillRect(0, 0, W, H)
+  if (cover) {
+    // A library tile is the bare cover on a near-black ground, so the cover is filled to its edges with
+    // the sector's violet: the game's own black round the well, and a tile that keeps its shape.
+    const fill = ctx.createRadialGradient(fx, fy, H * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.56)
+    fill.addColorStop(0, 'rgba(58,24,122,0)')
+    fill.addColorStop(1, 'rgba(58,24,122,1)')
+    ctx.fillStyle = fill
+    ctx.fillRect(0, 0, W, H)
+  }
   ctx.save()
   ctx.translate(fx, fy)
   ctx.scale(S, S)
@@ -124,7 +133,7 @@ export function draw(ctx, W, H, cover, px) {
   v.addColorStop(0, 'rgba(0,0,0,0)')
   v.addColorStop(1, 'rgba(0,0,0,0.55)')
   ctx.fillStyle = v
-  ctx.fillRect(0, 0, W, H)
+  if (!cover) ctx.fillRect(0, 0, W, H)
   return sc
 }
 

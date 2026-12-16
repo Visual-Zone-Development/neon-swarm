@@ -61,7 +61,7 @@ See [framework.md](../../docs/game-design/framework.md). Each target maps to a m
 - **Font:** Bungee for the logo and big headings, Chakra Petch for all other text (both bundled in `fonts/`); same fonts in the art
 - **Rendering:** 2D canvas with pre-rendered glow sprites (2x supersampled) and a spring-mesh grid
 - **Assets:** procedural (vector shapes and WebAudio, no image or audio files)
-- **Cover idea:** the "NEON / SWARM" title as the title screen draws it, over the swarm being pulled into a gravity well while the Interceptor fires into it (`art/cover.html`)
+- **Cover idea:** the "NEON / SWARM" title as the title screen draws it, over the swarm being pulled into a gravity well while the Interceptor fires into it (`art/cover.html`). The cover is filled to its edges with the sector's violet, because a library tile is the bare cover on a near-black ground and a black-edged cover loses its shape there
 - **Hero idea:** the same scene laid out from the window, the ship and the well in the middle and the lower left kept calm (`art/hero.html`, drawn by `art/swarm.js` with the game's own shapes and grid)
 
 ## Audio

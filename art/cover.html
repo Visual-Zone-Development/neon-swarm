@@ -35,8 +35,12 @@
       function paint() {
         ctx.setTransform(px, 0, 0, px, 0, 0)
         draw(ctx, W, H, true, px)
-        ctx.fillStyle = 'rgba(0,0,8,0.35)'
-        ctx.fillRect(0, 0, W, 200)
+        // a darker band behind the title, fading out so it leaves no line across the violet fill
+        const band = ctx.createLinearGradient(0, 110, 0, 240)
+        band.addColorStop(0, 'rgba(0,0,8,0.35)')
+        band.addColorStop(1, 'rgba(0,0,8,0)')
+        ctx.fillStyle = band
+        ctx.fillRect(0, 0, W, 240)
         glowText('NEON', W / 2, 98, 86, '#3fd8ff')
         glowText('SWARM', W / 2, 186, 86, '#ff5ce1')
       }
